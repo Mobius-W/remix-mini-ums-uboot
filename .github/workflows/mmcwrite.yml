@@ -1,0 +1,81 @@
+name: Build Remix Mini MMC-WRITE U-Boot
+
+# Purpose: produce a U-Boot whose bootcmd copies a pre-loaded disk image from
+# DRAM (placed there over FEL) straight onto the on-board eMMC with `mmc write`.
+#
+# Why: `ums` on this board reaches the gadget stage but never exposes a LUN
+# (host sees only "USB download gadget" with no interface). `mmc write` is core
+# MMC code with no USB dependency, so it removes that whole failure class.
+#
+# DRAM layout assumed (Remix Mini RM1G = 2 GB at 0x40000000..0xC0000000):
+#   0x44000     BL31            (TF-A, 45 KB)
+#   0x4a000000  u-boot.bin      (TEXT_BASE, ~832 KB)
+#   0x50000000  image chunk 0   (512 MiB)  -> eMMC LBA 0x000000
+#   0x70000000  image chunk 1   (512 MiB)  -> eMMC LBA 0x100000
+#   0x90000000  image chunk 2   (172 MiB)  -> eMMC LBA 0x200000
+#   0x9ac00000  end of image    (safely below U-Boot's top-of-RAM heap)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/mmcwrite.yml'
+      - 'configs/remix-mini-mmcwrite_defconfig'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cross toolchain and build deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            git make gcc gcc-aarch64-linux-gnu bison flex bc \
+            libssl-dev libgnutls28-dev device-tree-compiler \
+            python3-dev python3-setuptools python3-pyelftools swig openssl
+
+      - name: Fetch TF-A (BL31) and U-Boot at pinned commits
+        run: |
+          mkdir -p work
+          git init -q work/tfa
+          git -C work/tfa remote add origin https://github.com/ARM-software/arm-trusted-firmware.git
+          git -C work/tfa fetch -q --depth=1 origin 510355478850fb9bb4b064554d3dc2416b8b4b96
+          git -C work/tfa checkout -q FETCH_HEAD
+          git init -q work/u-boot
+          git -C work/u-boot remote add origin https://github.com/u-boot/u-boot.git
+          git -C work/u-boot fetch -q --depth=1 origin 10adf52ed29d31c72fa06c1d9ee311d47c537215
+          git -C work/u-boot checkout -q FETCH_HEAD
+
+      - name: Build BL31 for sun50i_a64
+        run: |
+          make -C work/tfa -s -j"$(nproc)" PLAT=sun50i_a64 bl31
+          ls -l work/tfa/build/sun50i_a64/release/bl31.bin
+
+      - name: Build U-Boot with bootcmd = mmc write
+        run: |
+          cp configs/remix-mini-mmcwrite_defconfig work/u-boot/configs/
+          cd work/u-boot
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          make -s remix-mini-mmcwrite_defconfig
+          # sanity: the bootcmd string must survive Kconfig verbatim
+          grep -E '^CONFIG_BOOTCOMMAND' .config
+          make -s -j"$(nproc)" BL31="$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin"
+          echo "--- artifacts ---"
+          ls -l u-boot.bin
+          echo "--- embedded bootcmd check ---"
+          strings u-boot.bin | grep -m2 'mmc write 0x50000000' || { echo "BOOTCMD MISSING"; exit 1; }
+          strings u-boot.bin | grep -m1 'mmc dev 1' || true
+          cp u-boot.bin "$GITHUB_WORKSPACE/uboot-mmcwrite.bin"
+          cp "$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin" "$GITHUB_WORKSPACE/bl31.bin"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mmcwrite-uboot
+          path: |
+            uboot-mmcwrite.bin
+            bl31.bin
+          if-no-files-found: error

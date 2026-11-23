@@ -1,0 +1,47 @@
+# Remix Mini (Jide RM1G, Allwinner H64/A64) — U-Boot with bootcmd = mmc write
+# Purpose: FEL-load this U-Boot into DRAM, then have U-Boot copy a disk image
+#          that the host already placed in DRAM straight onto eMMC.
+#          No USB gadget (UMS) involved at all.
+#
+# FEL load map (see .github/workflows/mmcwrite.yml):
+#   spl32-a64.bin -> DRAM init, returns to FEL
+#   write 0x4a000000 u-boot.bin
+#   write 0x44000    bl31.bin
+#   write 0x50000000 image[0..512MiB)      -> eMMC LBA 0x000000, cnt 0x100000
+#   write 0x70000000 image[512MiB..1GiB)   -> eMMC LBA 0x100000, cnt 0x100000
+#   write 0x90000000 image[1GiB..end)      -> eMMC LBA 0x200000, cnt 0x56000
+#   reset64 0x44000
+#
+# bootcmd: write all three chunks, then reset into the freshly written image.
+# The trailing "ums 0 mmc 1" is the FAILURE INDICATOR: if any write fails the
+# host will see the Allwinner "USB download gadget" (1f3a:1010) reappear,
+# which distinguishes failure from the silent success case (new OS boots).
+
+CONFIG_ARM=y
+CONFIG_ARCH_SUNXI=y
+CONFIG_DEFAULT_DEVICE_TREE="sun50i-h64-remix-mini-pc"
+CONFIG_SPL=y
+CONFIG_MACH_SUN50I=y
+CONFIG_DRAM_CLK=672
+CONFIG_DRAM_ZQ=4013533
+CONFIG_MMC_SUNXI_SLOT_EXTRA=2
+CONFIG_SPL_IMAGE_TYPE_SUNXI_TOC0=y
+# CONFIG_SYS_MALLOC_CLEAR_ON_INIT is not set
+CONFIG_SUPPORT_EMMC_BOOT=y
+CONFIG_CMD_POWEROFF=y
+
+# --- block layer + mmc commands (the whole point of this build) ---
+CONFIG_BLK=y
+CONFIG_MMC=y
+CONFIG_CMD_MMC=y
+
+# --- failure indicator only: gadget that shows up when mmc write fails ---
+CONFIG_USB_GADGET=y
+CONFIG_USB_GADGET_DOWNLOAD=y
+CONFIG_USB_MUSB_GADGET=y
+CONFIG_USB_MUSB_SUNXI=y
+CONFIG_USB_GADGET_DUALSPEED=y
+CONFIG_USB_FUNCTION_MASS_STORAGE=y
+CONFIG_CMD_USB_MASS_STORAGE=y
+
+CONFIG_BOOTCOMMAND="mmc dev 1 && mmc write 0x50000000 0 0x100000 && mmc write 0x70000000 0x100000 0x100000 && mmc write 0x90000000 0x200000 0x56000 && reset || ums 0 mmc 1"
