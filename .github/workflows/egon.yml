@@ -1,0 +1,77 @@
+name: Build eGON U-Boot (fast path)
+
+# Separate, lightweight workflow so FEL/eGON experiments iterate in ~3 min
+# instead of rebuilding every TOC0/baseline variant.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  egon:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq git make gcc gcc-aarch64-linux-gnu bison flex bc \
+            libssl-dev libgnutls28-dev device-tree-compiler python3-dev python3-setuptools \
+            python3-pyelftools swig openssl
+
+      - name: Fetch TF-A + U-Boot at pinned commits
+        run: |
+          mkdir -p work
+          git init -q work/tfa
+          git -C work/tfa remote add origin https://github.com/ARM-software/arm-trusted-firmware.git
+          git -C work/tfa fetch -q --depth=1 origin 510355478850fb9bb4b064554d3dc2416b8b4b96
+          git -C work/tfa checkout -q FETCH_HEAD
+          git init -q work/u-boot
+          git -C work/u-boot remote add origin https://github.com/u-boot/u-boot.git
+          git -C work/u-boot fetch -q --depth=1 origin 10adf52ed29d31c72fa06c1d9ee311d47c537215
+          git -C work/u-boot checkout -q FETCH_HEAD
+
+      - name: Build BL31
+        run: |
+          make -C work/tfa -s -j"$(nproc)" PLAT=sun50i_a64 bl31
+          ls -l work/tfa/build/sun50i_a64/release/bl31.bin
+
+      - name: Build eGON (and TOC0 reference) UMS U-Boot
+        run: |
+          cd work/u-boot
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          BL31="$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin"
+          openssl genrsa -out root_key.pem 2048 2>/dev/null
+          sed -i 's/dr_mode = "host"/dr_mode = "peripheral"/' \
+            dts/upstream/src/arm64/allwinner/sun50i-h64-remix-mini-pc.dts
+          cp "$GITHUB_WORKSPACE/configs/remix-mini-egon-ums_defconfig" configs/
+          sed 's/^CONFIG_BOOTCOMMAND=.*/CONFIG_BOOTCOMMAND="reset"/' \
+            configs/remix-mini-egon-ums_defconfig > configs/remix-mini-egon-reset_defconfig
+          for v in ums reset; do
+            make -s distclean
+            make -s "remix-mini-egon-${v}_defconfig"
+            echo "=== ${v}: relevant .config knobs ==="
+            grep -i -E 'TOC0|SUNXI.*IMAGE|SPL_IMAGE|BOOTCOMMAND' .config || echo "  (none)"
+            make -s -j"$(nproc)" BL31="$BL31"
+            echo "=== ${v}: layout ==="
+            ls -l u-boot-sunxi-with-spl.bin u-boot.img spl/sunxi-spl.bin 2>/dev/null || true
+            echo "  @0x0000:"; xxd -l 16 u-boot-sunxi-with-spl.bin
+            echo "  @0x2000:"; xxd -s 8192 -l 16 u-boot-sunxi-with-spl.bin
+            echo "  @0x8000:"; xxd -s 32768 -l 16 u-boot-sunxi-with-spl.bin
+            echo "  @0x30000:"; xxd -s 196608 -l 16 u-boot-sunxi-with-spl.bin
+            cp u-boot-sunxi-with-spl.bin "$GITHUB_WORKSPACE/egon-${v}-with-spl.bin"
+            cp u-boot.img "$GITHUB_WORKSPACE/egon-${v}-u-boot.img" 2>/dev/null || true
+            cp u-boot.bin "$GITHUB_WORKSPACE/egon-${v}.bin"
+          done
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: egon-uboot
+          path: |
+            egon-*-with-spl.bin
+            egon-*-u-boot.img
+            egon-*.bin
+          retention-days: 30

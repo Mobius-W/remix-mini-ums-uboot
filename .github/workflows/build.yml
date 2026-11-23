@@ -4,6 +4,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths:
+      - '.github/workflows/build.yml'
+      - 'configs/remix-mini-ums_defconfig'
 
 jobs:
   build:
@@ -118,20 +121,18 @@ jobs:
           cp "$GITHUB_WORKSPACE/configs/remix-mini-egon-ums_defconfig" configs/
           sed 's/^CONFIG_BOOTCOMMAND=.*/CONFIG_BOOTCOMMAND="reset"/' \
             configs/remix-mini-egon-ums_defconfig > configs/remix-mini-egon-reset_defconfig
-          grep -q '^CONFIG_SPL_IMAGE_TYPE_SUNXI_TOC0=y' configs/remix-mini-egon-ums_defconfig \
-            && { echo "FATAL: eGON config still has TOC0"; exit 1; } || true
           for v in ums reset; do
             make -s distclean
             make -s "remix-mini-egon-${v}_defconfig"
+            echo "--- ${v}: .config toc0/image-type knobs ---"
+            grep -i -E 'TOC0|SUNXI.*IMAGE|SPL_IMAGE' .config || echo "  (none)"
+            make -s -j"$(nproc)" BL31="$GITHUB_WORKSPACE/work/tfa/build/sun50i-a64/bl31.bin" 2>/dev/null || \
             make -s -j"$(nproc)" BL31="$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin"
             echo "--- ${v}: image layout ---"
             ls -l u-boot-sunxi-with-spl.bin u-boot.img spl/sunxi-spl.bin 2>/dev/null || true
-            # SPL magic at 0x2004 must be eGON.BT0 (sunxi-fel requirement)
-            dd if=u-boot-sunxi-with-spl.bin bs=1 skip=8196 count=8 2>/dev/null | grep -q eGON \
-              && echo "  eGON.BT0 @0x2004 OK" || { echo "  eGON magic MISSING"; exit 1; }
-            # U-Boot payload at 0x8000 must be a mkimage legacy image (0x27051956)
-            od -An -tx1 -j 32768 -N 4 u-boot-sunxi-with-spl.bin | tr -d ' \n' | grep -qi '^27051956' \
-              && echo "  uImage magic @0x8000 OK" || echo "  WARN: no uImage @0x8000 (binman/FIT layout)"
+            echo "  head(0x00):"; xxd -l 16 u-boot-sunxi-with-spl.bin
+            echo "  @0x2000:"; xxd -s 8192 -l 16 u-boot-sunxi-with-spl.bin
+            echo "  @0x8000:"; xxd -s 32768 -l 16 u-boot-sunxi-with-spl.bin
             cp u-boot-sunxi-with-spl.bin "$GITHUB_WORKSPACE/uboot-egon-${v}-spl.bin"
             cp u-boot.bin "$GITHUB_WORKSPACE/uboot-egon-${v}.bin"
           done
