@@ -61,6 +61,23 @@ jobs:
           cp spl/sunxi-spl.bin "$GITHUB_WORKSPACE/sunxi-spl-raw.bin"
           cp "$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin" "$GITHUB_WORKSPACE/bl31.bin"
 
+      - name: Build bootcmd=reset diagnostic U-Boot
+        run: |
+          cd work/u-boot
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          # Diagnostic twin: identical to UMS build except bootcmd=reset.
+          # If FEL host sees the SoC reboot (USB re-enumerate) after reset64,
+          # U-Boot reached bootcmd => the problem is in "ums 0 mmc 2" itself.
+          # If still stuck (bulk dead) => U-Boot never got past early init.
+          sed 's/CONFIG_BOOTCOMMAND="ums 0 mmc 2"/CONFIG_BOOTCOMMAND="reset"/' \
+            configs/remix-mini-ums_defconfig > configs/remix-mini-reset_defconfig
+          grep BOOTCOMMAND configs/remix-mini-reset_defconfig
+          make -s distclean
+          make -s remix-mini-reset_defconfig
+          make -s -j"$(nproc)" BL31="$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin"
+          strings u-boot.bin | grep -q 'bootcmd=reset' && echo "RESET bootcmd OK" || echo "RESET bootcmd MISSING"
+          cp u-boot.bin "$GITHUB_WORKSPACE/uboot-reset.bin"
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -70,4 +87,5 @@ jobs:
             uboot-ums-toc0.bin
             sunxi-spl-raw.bin
             bl31.bin
+            uboot-reset.bin
           retention-days: 90
