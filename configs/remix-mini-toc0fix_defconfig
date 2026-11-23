@@ -8,15 +8,13 @@
 # This U-Boot is built as a TOC0 image (u-boot-sunxi-with-spl.bin) so it can be
 # written to eMMC LBA 16 and booted by BROM directly (proven on this board).
 #
-# bootcmd:
-#   1) usb start, and if a "rescue.scr" exists on the U-disk, run it first
-#      (escape hatch: lets us reflash/restore this very sector from U-disk)
-#   2) fatload wifi-init.sh / the remix DTB from the U-disk and ext4write them
-#      into the rootfs (PID-1 script fixes NetworkManager's 0600 requirement)
-#   3) boot Armbian from eMMC with ${fdtcontroladdr} as the device tree
-#
-# Nothing else on the filesystem is touched; every step is best-effort and the
-# boot continues even when a step fails.
+# bootcmd is deliberately DUMB: it only
+#   1) usb start,
+#   2) sources "rescue.scr" from the U-disk if present (all real work happens
+#      there: ext4write of config files, DTB, restoring this sector, booting),
+#   3) otherwise boots Armbian from eMMC with ${fdtcontroladdr}.
+# Because the logic lives on the U-disk, iterations never require reflashing
+# this U-Boot - just swap the script file.
 
 CONFIG_ARM=y
 CONFIG_ARCH_SUNXI=y
@@ -72,4 +70,4 @@ CONFIG_USB_GADGET_DUALSPEED=y
 CONFIG_USB_FUNCTION_MASS_STORAGE=y
 CONFIG_CMD_USB_MASS_STORAGE=y
 
-CONFIG_BOOTCOMMAND="echo RM1G-EXT4WRITE-START; usb start; if fatload usb 0:1 ${loadaddr} rescue.scr; then echo RESCUE-RUN; source ${loadaddr}; fi; setenv bootargs root=LABEL=armbi_root rootwait rw console=tty1 loglevel=7 init=/wifi-init.sh; if fatload usb 0:1 ${loadaddr} wifi-init.sh; then echo WRITE-WIFI-INIT; ext4write mmc 1:1 ${loadaddr} /wifi-init.sh ${filesize}; fi; if fatload usb 0:1 ${loadaddr} sun50i-h64-remix-mini-pc.dtb; then echo WRITE-DTB; ext4write mmc 1:1 ${loadaddr} /boot/dtb/allwinner/sun50i-h64-remix-mini-pc.dtb ${filesize}; fi; echo LOAD-KERNEL; setenv rdaddr 0x48000000; ext4load mmc 1:1 ${kernel_addr_r} /boot/Image; ext4load mmc 1:1 ${rdaddr} /boot/uInitrd; echo RM1G-BOOTI; booti ${kernel_addr_r} ${rdaddr}:${filesize} ${fdtcontroladdr}"
+CONFIG_BOOTCOMMAND="echo RM1G-UBOOT-START; usb start; if fatload usb 0:1 ${loadaddr} rescue.scr; then echo RESCUE-RUN; source ${loadaddr}; fi; echo DEFAULT-BOOT; setenv bootargs root=LABEL=armbi_root rootwait rw console=tty1 loglevel=7; setenv rdaddr 0x48000000; ext4load mmc 1:1 ${kernel_addr_r} /boot/Image; ext4load mmc 1:1 ${rdaddr} /boot/uInitrd; booti ${kernel_addr_r} ${rdaddr}:${filesize} ${fdtcontroladdr}"
