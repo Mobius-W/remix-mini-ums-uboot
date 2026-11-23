@@ -1,0 +1,86 @@
+name: Build Remix Mini TOC0 ext4write U-Boot
+
+# TOC0 image (u-boot-sunxi-with-spl.bin) that can be written to eMMC LBA 16 and
+# booted by BROM directly. Unlike the stock Armbian U-Boot it has
+# CONFIG_CMD_EXT4_WRITE, so it can create files in the ext4 rootfs at boot time:
+#   /wifi-init.sh                         (PID-1 one-shot: writes WiFi keyfile 0600)
+#   /boot/dtb/allwinner/sun50i-h64-...dtb (the DTB the image is missing)
+# Then boots Armbian with ${fdtcontroladdr}.
+#
+# Escape hatch: if "rescue.scr" is present on the U-disk, it is sourced first.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/toc0fix.yml'
+      - 'configs/remix-mini-toc0fix_defconfig'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cross toolchain and build deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            git make gcc gcc-aarch64-linux-gnu bison flex bc \
+            libssl-dev libgnutls28-dev device-tree-compiler \
+            python3-dev python3-setuptools python3-pyelftools swig openssl
+
+      - name: Fetch TF-A (BL31) and U-Boot at pinned commits
+        run: |
+          mkdir -p work
+          git init -q work/tfa
+          git -C work/tfa remote add origin https://github.com/ARM-software/arm-trusted-firmware.git
+          git -C work/tfa fetch -q --depth=1 origin 510355478850fb9bb4b064554d3dc2416b8b4b96
+          git -C work/tfa checkout -q FETCH_HEAD
+          git init -q work/u-boot
+          git -C work/u-boot remote add origin https://github.com/u-boot/u-boot.git
+          git -C work/u-boot fetch -q --depth=1 origin 10adf52ed29d31c72fa06c1d9ee311d47c537215
+          git -C work/u-boot checkout -q FETCH_HEAD
+
+      - name: Build BL31 for sun50i_a64
+        run: |
+          make -C work/tfa -s -j"$(nproc)" PLAT=sun50i_a64 bl31
+          ls -l work/tfa/build/sun50i_a64/release/bl31.bin
+
+      - name: Build TOC0 U-Boot with ext4write bootcmd
+        run: |
+          cp configs/remix-mini-toc0fix_defconfig work/u-boot/configs/
+          cd work/u-boot
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          openssl genrsa -out root_key.pem 2048 2>/dev/null
+          make -s remix-mini-toc0fix_defconfig
+          echo "--- resolved config (must all be =y) ---"
+          for s in CMD_EXT4_WRITE FS_EXT4 CMD_EXT4 CMD_USB USB USB_STORAGE USB_EHCI_HCD \
+                   USB_OHCI_HCD FS_FAT CMD_FAT CMD_SOURCE CMD_BOOTI VIDEO; do
+            v=$(grep -E "^CONFIG_${s}=" .config || echo "MISSING")
+            echo "  $s -> $v"
+          done
+          grep -E '^CONFIG_SPL_IMAGE_TYPE' .config || echo "  SPL_IMAGE_TYPE unset (sunxi default)"
+          make -s -j"$(nproc)" BL31="$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin"
+          echo "--- image ---"
+          ls -l u-boot-sunxi-with-spl.bin u-boot.bin
+          xxd -l 16 u-boot-sunxi-with-spl.bin
+          strings u-boot.bin | grep -m1 'RM1G-EXT4WRITE-START' || { echo "BOOTCMD MISSING"; exit 1; }
+          strings u-boot.bin | grep -m1 'WRITE-WIFI-INIT' || { echo "WIFI STEP MISSING"; exit 1; }
+          case "$(xxd -p -l 8 u-boot-sunxi-with-spl.bin)" in
+            544f43302e474c48*) echo "TOC0 header OK" ;;
+            *) echo "TOC0 HEADER MISSING"; exit 1 ;;
+          esac
+          cp u-boot-sunxi-with-spl.bin "$GITHUB_WORKSPACE/uboot-toc0-ext4write.bin"
+          cp u-boot.bin "$GITHUB_WORKSPACE/uboot-toc0-ext4write-proper.bin"
+          stat -c%s u-boot-sunxi-with-spl.bin
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: toc0fix-uboot
+          path: |
+            uboot-toc0-ext4write.bin
+            uboot-toc0-ext4write-proper.bin
+          if-no-files-found: error
