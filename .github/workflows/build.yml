@@ -67,9 +67,9 @@ jobs:
           export CROSS_COMPILE=aarch64-linux-gnu-
           # Diagnostic twin: identical to UMS build except bootcmd=reset.
           # If FEL host sees the SoC reboot (USB re-enumerate) after reset64,
-          # U-Boot reached bootcmd => the problem is in "ums 0 mmc 2" itself.
+          # U-Boot reached bootcmd => the problem is in "ums 0 mmc 1" itself.
           # If still stuck (bulk dead) => U-Boot never got past early init.
-          sed 's/CONFIG_BOOTCOMMAND="ums 0 mmc 2"/CONFIG_BOOTCOMMAND="reset"/' \
+          sed 's/^CONFIG_BOOTCOMMAND=.*/CONFIG_BOOTCOMMAND="reset"/' \
             configs/remix-mini-ums_defconfig > configs/remix-mini-reset_defconfig
           grep BOOTCOMMAND configs/remix-mini-reset_defconfig
           make -s distclean
@@ -108,6 +108,34 @@ jobs:
           strings u-boot.bin | grep -q 'bootcmd=reset' && echo "BASELINE reset bootcmd OK" || echo "BASELINE bootcmd MISSING"
           cp u-boot.bin "$GITHUB_WORKSPACE/uboot-baseline.bin"
 
+      - name: Build eGON (FEL-loadable) UMS U-Boot + reset twin
+        run: |
+          cd work/u-boot
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          # eGON instead of TOC0 => `sunxi-fel uboot u-boot-sunxi-with-spl.bin`
+          # works as a single documented command (this is what the verified
+          # public recipe does with the BananaPi-M64 defconfig).
+          cp "$GITHUB_WORKSPACE/configs/remix-mini-egon-ums_defconfig" configs/
+          sed 's/^CONFIG_BOOTCOMMAND=.*/CONFIG_BOOTCOMMAND="reset"/' \
+            configs/remix-mini-egon-ums_defconfig > configs/remix-mini-egon-reset_defconfig
+          grep -q 'CONFIG_SPL_IMAGE_TYPE_SUNXI_TOC0' configs/remix-mini-egon-ums_defconfig \
+            && echo "FATAL: eGON config still has TOC0" && exit 1 || true
+          for v in ums reset; do
+            make -s distclean
+            make -s "remix-mini-egon-${v}_defconfig"
+            make -s -j"$(nproc)" BL31="$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin"
+            echo "--- ${v}: image layout ---"
+            ls -l u-boot-sunxi-with-spl.bin u-boot.img spl/sunxi-spl.bin 2>/dev/null || true
+            # SPL magic at 0x2004 must be eGON.BT0 (sunxi-fel requirement)
+            dd if=u-boot-sunxi-with-spl.bin bs=1 skip=8196 count=8 2>/dev/null | grep -q eGON \
+              && echo "  eGON.BT0 @0x2004 OK" || { echo "  eGON magic MISSING"; exit 1; }
+            # U-Boot payload at 0x8000 must be a mkimage legacy image (0x27051956)
+            od -An -tx1 -j 32768 -N 4 u-boot-sunxi-with-spl.bin | tr -d ' \n' | grep -qi '^27051956' \
+              && echo "  uImage magic @0x8000 OK" || echo "  WARN: no uImage @0x8000 (binman/FIT layout)"
+            cp u-boot-sunxi-with-spl.bin "$GITHUB_WORKSPACE/uboot-egon-${v}-spl.bin"
+            cp u-boot.bin "$GITHUB_WORKSPACE/uboot-egon-${v}.bin"
+          done
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -119,4 +147,8 @@ jobs:
             bl31.bin
             uboot-reset.bin
             uboot-baseline.bin
+            uboot-egon-ums-spl.bin
+            uboot-egon-reset-spl.bin
+            uboot-egon-ums.bin
+            uboot-egon-reset.bin
           retention-days: 90
