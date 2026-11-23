@@ -52,6 +52,9 @@ jobs:
           strings u-boot.bin | grep -q "ums" && echo "UMS cmd present" || echo "UMS cmd MISSING"
           cp u-boot.bin "$GITHUB_WORKSPACE/uboot-ums.bin"
           cp u-boot-sunxi-with-spl.bin "$GITHUB_WORKSPACE/uboot-ums-toc0.bin"
+          # FEL loading needs RAW eGON.BT0 SPL + BL31 (TOC0 wrapper is BROM-only)
+          cp spl/sunxi-spl.bin "$GITHUB_WORKSPACE/sunxi-spl-raw.bin"
+          cp "$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin" "$GITHUB_WORKSPACE/bl31.bin"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -60,4 +63,6 @@ jobs:
           path: |
             uboot-ums.bin
             uboot-ums-toc0.bin
+            sunxi-spl-raw.bin
+            bl31.bin
           retention-days: 90
