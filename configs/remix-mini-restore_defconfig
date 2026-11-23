@@ -1,0 +1,43 @@
+# Remix Mini (Jide RM1G, Allwinner H64/A64) — U-Boot with bootcmd = restore 8 MiB boot area
+# Purpose: put the ORIGINAL Android bootloader back on eMMC so Android boots again
+#          and we regain `adb root` + dd, which is the only proven large-transfer
+#          channel on this board (FEL dies every ~100 MB, UMS exposes no LUN).
+#
+# FEL load map (see .github/workflows/restore.yml):
+#   spl32-a64.bin -> DRAM init, returns to FEL
+#   write 0x4a000000 u-boot.bin
+#   write 0x44000    bl31.bin
+#   write 0x50000000 emmc_bootarea_before_ums.bin   (8 MiB, sector 0..0x3fff)
+#   reset64 0x44000
+#
+# bootcmd: 8 MiB -> eMMC LBA 0 (MBR + original TOC0 bootloader), then reset into
+# Android. On failure the Allwinner gadget (1f3a:1010) reappears as a signal.
+
+CONFIG_ARM=y
+CONFIG_ARCH_SUNXI=y
+CONFIG_DEFAULT_DEVICE_TREE="sun50i-h64-remix-mini-pc"
+CONFIG_SPL=y
+CONFIG_MACH_SUN50I=y
+CONFIG_DRAM_CLK=672
+CONFIG_DRAM_ZQ=4013533
+CONFIG_MMC_SUNXI_SLOT_EXTRA=2
+CONFIG_SPL_IMAGE_TYPE_SUNXI_TOC0=y
+# CONFIG_SYS_MALLOC_CLEAR_ON_INIT is not set
+CONFIG_SUPPORT_EMMC_BOOT=y
+CONFIG_CMD_POWEROFF=y
+
+# --- block layer + mmc commands (the whole point of this build) ---
+CONFIG_BLK=y
+CONFIG_MMC=y
+CONFIG_CMD_MMC=y
+
+# --- failure indicator only: gadget that shows up when mmc write fails ---
+CONFIG_USB_GADGET=y
+CONFIG_USB_GADGET_DOWNLOAD=y
+CONFIG_USB_MUSB_GADGET=y
+CONFIG_USB_MUSB_SUNXI=y
+CONFIG_USB_GADGET_DUALSPEED=y
+CONFIG_USB_FUNCTION_MASS_STORAGE=y
+CONFIG_CMD_USB_MASS_STORAGE=y
+
+CONFIG_BOOTCOMMAND="echo restore-8MiB; mmc dev 1 || mmc dev 2; mmc write 0x50000000 0 0x4000 && reset || ums 0 mmc 1"
