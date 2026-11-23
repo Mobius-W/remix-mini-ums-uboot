@@ -40,6 +40,11 @@ jobs:
         run: |
           cp configs/remix-mini-ums_defconfig work/u-boot/configs/
           cd work/u-boot
+          # The stock DTS hardcodes usb_otg as host; UMS needs peripheral mode.
+          # Patch only this build tree (never the eMMC/NAND) to enable the gadget.
+          sed -i 's/dr_mode = "host"/dr_mode = "peripheral"/' \
+            dts/upstream/src/arm64/allwinner/sun50i-h64-remix-mini-pc.dts
+          grep -A3 '\&usb_otg' dts/upstream/src/arm64/allwinner/sun50i-h64-remix-mini-pc.dts
           export CROSS_COMPILE=aarch64-linux-gnu-
           # BROM only checks TOC0 wrapping/signature; no key hash in fuses.
           openssl genrsa -out root_key.pem 2048 2>/dev/null
