@@ -59,6 +59,9 @@ jobs:
           cp configs/remix-mini-mmcwrite_defconfig work/u-boot/configs/
           cd work/u-boot
           export CROSS_COMPILE=aarch64-linux-gnu-
+          # TOC0 SPL wrapping needs a signing key (BROM only checks the wrapper,
+          # no key hash is fused on this board).
+          openssl genrsa -out root_key.pem 2048 2>/dev/null
           make -s remix-mini-mmcwrite_defconfig
           # sanity: the bootcmd string must survive Kconfig verbatim
           grep -E '^CONFIG_BOOTCOMMAND' .config
