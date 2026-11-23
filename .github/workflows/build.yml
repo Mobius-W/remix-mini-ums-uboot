@@ -118,8 +118,8 @@ jobs:
           cp "$GITHUB_WORKSPACE/configs/remix-mini-egon-ums_defconfig" configs/
           sed 's/^CONFIG_BOOTCOMMAND=.*/CONFIG_BOOTCOMMAND="reset"/' \
             configs/remix-mini-egon-ums_defconfig > configs/remix-mini-egon-reset_defconfig
-          grep -q 'CONFIG_SPL_IMAGE_TYPE_SUNXI_TOC0' configs/remix-mini-egon-ums_defconfig \
-            && echo "FATAL: eGON config still has TOC0" && exit 1 || true
+          grep -q '^CONFIG_SPL_IMAGE_TYPE_SUNXI_TOC0=y' configs/remix-mini-egon-ums_defconfig \
+            && { echo "FATAL: eGON config still has TOC0"; exit 1; } || true
           for v in ums reset; do
             make -s distclean
             make -s "remix-mini-egon-${v}_defconfig"
