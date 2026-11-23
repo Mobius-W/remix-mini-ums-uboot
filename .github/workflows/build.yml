@@ -78,6 +78,28 @@ jobs:
           strings u-boot.bin | grep -q 'bootcmd=reset' && echo "RESET bootcmd OK" || echo "RESET bootcmd MISSING"
           cp u-boot.bin "$GITHUB_WORKSPACE/uboot-reset.bin"
 
+      - name: Build BASELINE U-Boot (upstream-equivalent, NO gadget mods)
+        run: |
+          cd work/u-boot
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          # Control experiment: stock upstream config (no UMS gadget, no
+          # peripheral DTS patch, no extra CONFIG_BLK/gadget/download). Only
+          # two minimal deltas vs pure upstream: remix DTB (h64 board) and
+          # bootcmd=reset so we can OBSERVE that U-Boot reached bootcmd over
+          # FEL (SoC reboots -> FEL re-enumerates), since no serial is available.
+          # If THIS reboots back to FEL but the UMS build does not, the gadget
+          # patches are the culprit.
+          make -s distclean
+          make -s pine64_plus_defconfig
+          # Force the Remix Mini DTB while keeping everything else stock.
+          scripts/config --set-str DEFAULT_DEVICE_TREE sun50i-h64-remix-mini-pc
+          scripts/config --set-str BOOTCOMMAND reset
+          make -s olddefconfig
+          grep -E 'DEFAULT_DEVICE_TREE|BOOTCOMMAND' .config | head
+          make -s -j"$(nproc)" BL31="$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin"
+          strings u-boot.bin | grep -q 'bootcmd=reset' && echo "BASELINE reset bootcmd OK" || echo "BASELINE bootcmd MISSING"
+          cp u-boot.bin "$GITHUB_WORKSPACE/uboot-baseline.bin"
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -88,4 +110,5 @@ jobs:
             sunxi-spl-raw.bin
             bl31.bin
             uboot-reset.bin
+            uboot-baseline.bin
           retention-days: 90
