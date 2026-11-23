@@ -78,23 +78,31 @@ jobs:
           strings u-boot.bin | grep -q 'bootcmd=reset' && echo "RESET bootcmd OK" || echo "RESET bootcmd MISSING"
           cp u-boot.bin "$GITHUB_WORKSPACE/uboot-reset.bin"
 
-      - name: Build BASELINE U-Boot (upstream-equivalent, NO gadget mods)
+      - name: Build BASELINE U-Boot (minimal remix config, NO gadget mods)
         run: |
           cd work/u-boot
           export CROSS_COMPILE=aarch64-linux-gnu-
-          # Control experiment: stock upstream config (no UMS gadget, no
-          # peripheral DTS patch, no extra CONFIG_BLK/gadget/download). Only
-          # two minimal deltas vs pure upstream: remix DTB (h64 board) and
-          # bootcmd=reset so we can OBSERVE that U-Boot reached bootcmd over
-          # FEL (SoC reboots -> FEL re-enumerates), since no serial is available.
-          # If THIS reboots back to FEL but the UMS build does not, the gadget
-          # patches are the culprit.
+          # Control experiment: same minimal sun50i/remix base as the UMS
+          # build, but with ALL USB gadget/UMS additions removed. bootcmd=reset
+          # is the only observable delta (SoC reboot -> FEL re-enumerate).
+          # If THIS returns to FEL but the UMS build does not, the gadget
+          # patches are the culprit. If THIS also hangs, the fault is in the
+          # common base / FEL chain, independent of our UMS additions.
           make -s distclean
-          make -s pine64_plus_defconfig
-          # Force the Remix Mini DTB while keeping everything else stock.
-          scripts/config --set-str DEFAULT_DEVICE_TREE sun50i-h64-remix-mini-pc
-          scripts/config --set-str BOOTCOMMAND reset
-          make -s olddefconfig
+          printf '%s\n' \
+            'CONFIG_ARM=y' \
+            'CONFIG_ARCH_SUNXI=y' \
+            'CONFIG_DEFAULT_DEVICE_TREE="sun50i-h64-remix-mini-pc"' \
+            'CONFIG_SPL=y' \
+            'CONFIG_MACH_SUN50I=y' \
+            'CONFIG_DRAM_CLK=672' \
+            'CONFIG_DRAM_ZQ=4013533' \
+            'CONFIG_MMC_SUNXI_SLOT_EXTRA=2' \
+            'CONFIG_SPL_IMAGE_TYPE_SUNXI_TOC0=y' \
+            'CONFIG_SUPPORT_EMMC_BOOT=y' \
+            'CONFIG_BOOTCOMMAND="reset"' \
+            > configs/remix-mini-baseline_defconfig
+          make -s remix-mini-baseline_defconfig
           grep -E 'DEFAULT_DEVICE_TREE|BOOTCOMMAND' .config | head
           make -s -j"$(nproc)" BL31="$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin"
           strings u-boot.bin | grep -q 'bootcmd=reset' && echo "BASELINE reset bootcmd OK" || echo "BASELINE bootcmd MISSING"
