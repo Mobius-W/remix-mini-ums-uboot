@@ -1,0 +1,54 @@
+# Remix Mini (Jide RM1G, Allwinner H64/A64) — U-Boot that BOOTS the Armbian rootfs
+#
+# Why: the Armbian image ships kernel 6.6.62 but its /boot/dtb/allwinner/ has NO
+# sun50i-h64-remix-mini-pc.dtb (that DTS only entered upstream Linux at v6.9), so
+# the stock boot.scr dies with "Did not find a valid flatted Device Tree".
+# Writing a new file into the ext4 rootfs is impossible from macOS, and this
+# U-Boot has no USB-keyboard / HDMI-console comfort, so we cannot fix it by hand
+# at the prompt.
+#
+# Solution: this U-Boot carries the correct Remix Mini DTB itself (compiled into
+# u-boot.bin and exposed as ${fdtcontroladdr}), so it can hand the kernel a valid
+# device tree without touching the eMMC at all:
+#
+#   ext4load kernel -> ${kernel_addr_r} (0x40080000)
+#   ext4load uInitrd -> 0x48000000        (avoid fdt_addr_r/ramdisk_addr_r clash)
+#   booti ${kernel_addr_r} 0x48000000:${filesize} ${fdtcontroladdr}
+#
+# Once Armbian is up, "cp /sys/firmware/fdt /boot/dtb/allwinner/sun50i-h64-remix-mini-pc.dtb"
+# makes the stock boot.scr work from then on. Nothing is ever written to eMMC by
+# this build.
+
+CONFIG_ARM=y
+CONFIG_ARCH_SUNXI=y
+CONFIG_DEFAULT_DEVICE_TREE="sun50i-h64-remix-mini-pc"
+CONFIG_SPL=y
+CONFIG_MACH_SUN50I=y
+CONFIG_DRAM_CLK=672
+CONFIG_DRAM_ZQ=4013533
+CONFIG_MMC_SUNXI_SLOT_EXTRA=2
+CONFIG_SPL_IMAGE_TYPE_SUNXI_TOC0=y
+# CONFIG_SYS_MALLOC_CLEAR_ON_INIT is not set
+CONFIG_SUPPORT_EMMC_BOOT=y
+CONFIG_CMD_POWEROFF=y
+
+# --- block layer + mmc ---
+CONFIG_BLK=y
+CONFIG_MMC=y
+CONFIG_CMD_MMC=y
+
+# --- ext4 read + booti: the whole point of this build ---
+CONFIG_FS_EXT4=y
+CONFIG_CMD_EXT4=y
+CONFIG_CMD_BOOTI=y
+
+# --- failure indicator: if booti never happens, UMS gadget appears ---
+CONFIG_USB_GADGET=y
+CONFIG_USB_GADGET_DOWNLOAD=y
+CONFIG_USB_MUSB_GADGET=y
+CONFIG_USB_MUSB_SUNXI=y
+CONFIG_USB_GADGET_DUALSPEED=y
+CONFIG_USB_FUNCTION_MASS_STORAGE=y
+CONFIG_CMD_USB_MASS_STORAGE=y
+
+CONFIG_BOOTCOMMAND="echo ARMBIAN-BOOT; setenv bootargs root=LABEL=armbi_root rootwait rw console=tty1 loglevel=7; setenv rdaddr 0x48000000; ext4load mmc 1:1 ${kernel_addr_r} /boot/Image; ext4load mmc 1:1 ${rdaddr} /boot/uInitrd; booti ${kernel_addr_r} ${rdaddr}:${filesize} ${fdtcontroladdr}"
