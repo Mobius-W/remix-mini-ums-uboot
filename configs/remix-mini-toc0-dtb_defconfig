@@ -1,0 +1,72 @@
+# Remix Mini (Jide RM1G, H64/A64) — TOC0 boot U-Boot that loads the NEW DTB from eMMC
+#
+# Why this variant exists: the older toc0fix U-Boot boots with ${fdtcontroladdr},
+# i.e. the DTB compiled into U-Boot back on 2026-11-23. That DTB has NO AC200
+# node (verified: dtc dumps 0 "ac200" strings), so the AC200 ethernet driver
+# never probes even though the new kernel has it. This variant instead loads
+# /boot/dtb/allwinner/sun50i-h64-remix-mini-pc.dtb from the Armbian rootfs on
+# eMMC — that is the DTB built by remix-mini-armbian CI, WITH the AC200 node.
+#
+# Dual safety:
+#   1) U-disk rescue.scr is sourced first if present (unchanged escape hatch).
+#   2) If the on-eMMC DTB loads -> booti with it (ethernet works).
+#      If it fails -> fall back to ${fdtcontroladdr} (WiFi still works, no brick).
+#
+# Built as TOC0 (u-boot-sunxi-with-spl.bin) so BROM boots it from eMMC LBA 16.
+
+CONFIG_ARM=y
+CONFIG_ARCH_SUNXI=y
+CONFIG_DEFAULT_DEVICE_TREE="sun50i-h64-remix-mini-pc"
+CONFIG_SPL=y
+CONFIG_MACH_SUN50I=y
+CONFIG_DRAM_CLK=672
+CONFIG_DRAM_ZQ=4013533
+CONFIG_MMC_SUNXI_SLOT_EXTRA=2
+CONFIG_SPL_IMAGE_TYPE_SUNXI_TOC0=y
+# CONFIG_SYS_MALLOC_CLEAR_ON_INIT is not set
+CONFIG_SUPPORT_EMMC_BOOT=y
+CONFIG_CMD_POWEROFF=y
+
+# --- block layer + mmc ---
+CONFIG_BLK=y
+CONFIG_MMC=y
+CONFIG_CMD_MMC=y
+
+# --- ext4 read (boot) AND write (rescue scripts) ---
+CONFIG_FS_EXT4=y
+CONFIG_CMD_EXT4=y
+CONFIG_CMD_EXT4_WRITE=y
+CONFIG_CMD_FS_GENERIC=y
+CONFIG_CMD_MEMORY=y
+
+# --- USB host: rescue.scr from U-disk ---
+CONFIG_USB=y
+CONFIG_CMD_USB=y
+CONFIG_USB_EHCI_HCD=y
+CONFIG_USB_EHCI_GENERIC=y
+CONFIG_USB_OHCI_HCD=y
+CONFIG_USB_OHCI_GENERIC=y
+CONFIG_USB_STORAGE=y
+CONFIG_FS_FAT=y
+CONFIG_CMD_FAT=y
+
+# --- script images (rescue.scr) + booti ---
+CONFIG_CMD_SOURCE=y
+CONFIG_LEGACY_IMAGE_FORMAT=y
+CONFIG_CMD_BOOTI=y
+
+# --- console on HDMI (vidconsole) so failures are visible ---
+CONFIG_VIDEO=y
+CONFIG_VIDEO_SUNXI=y
+
+# --- fallback gadget (danger signal only, kept from earlier builds) ---
+CONFIG_USB_GADGET=y
+CONFIG_USB_GADGET_DOWNLOAD=y
+CONFIG_USB_MUSB_GADGET=y
+CONFIG_USB_MUSB_SUNXI=y
+CONFIG_USB_GADGET_DUALSPEED=y
+CONFIG_USB_FUNCTION_MASS_STORAGE=y
+CONFIG_CMD_USB_MASS_STORAGE=y
+
+# DTB is loaded to 0x4fb00000 (free: kernel @0x40080000 ~20MB, rd @0x48000000 ~30MB).
+CONFIG_BOOTCOMMAND="echo RM1G-UBOOT-DTB-START; usb start; if fatload usb 0:1 ${loadaddr} rescue.scr; then echo RESCUE-RUN; source ${loadaddr}; fi; echo DEFAULT-BOOT-EMMC-DTB; setenv bootargs root=LABEL=armbi_root rootwait rw console=tty1 loglevel=7; setenv rdaddr 0x48000000; setenv fdtload 0x4fb00000; ext4load mmc 1:1 ${kernel_addr_r} /boot/Image; ext4load mmc 1:1 ${rdaddr} /boot/uInitrd; if ext4load mmc 1:1 ${fdtload} /boot/dtb/allwinner/sun50i-h64-remix-mini-pc.dtb; then echo DTB-EMMC-OK; setenv fdtuse ${fdtload}; else echo DTB-EMMC-FAIL-USE-INTERNAL; setenv fdtuse ${fdtcontroladdr}; fi; booti ${kernel_addr_r} ${rdaddr}:${filesize} ${fdtuse}"
