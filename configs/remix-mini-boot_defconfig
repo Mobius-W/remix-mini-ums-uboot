@@ -1,7 +1,7 @@
 # Remix Mini (Jide RM1G, Allwinner H64/A64) — U-Boot that BOOTS the Armbian rootfs
 #
 # Why: the Armbian image ships kernel 6.6.62 but its /boot/dtb/allwinner/ has NO
-# sun50i-h64-remix-mini-pc.dtb (that DTS only entered upstream Linux at v6.9), so
+# sun50i-h64-remix-mini.dtb (that DTS only entered upstream Linux at v6.9), so
 # the stock boot.scr dies with "Did not find a valid flatted Device Tree".
 # Writing a new file into the ext4 rootfs is impossible from macOS, and this
 # U-Boot has no USB-keyboard / HDMI-console comfort, so we cannot fix it by hand
@@ -15,13 +15,13 @@
 #   ext4load uInitrd -> 0x48000000        (avoid fdt_addr_r/ramdisk_addr_r clash)
 #   booti ${kernel_addr_r} 0x48000000:${filesize} ${fdtcontroladdr}
 #
-# Once Armbian is up, "cp /sys/firmware/fdt /boot/dtb/allwinner/sun50i-h64-remix-mini-pc.dtb"
+# Once Armbian is up, "cp /sys/firmware/fdt /boot/dtb/allwinner/sun50i-h64-remix-mini.dtb"
 # makes the stock boot.scr work from then on. Nothing is ever written to eMMC by
 # this build.
 
 CONFIG_ARM=y
 CONFIG_ARCH_SUNXI=y
-CONFIG_DEFAULT_DEVICE_TREE="sun50i-h64-remix-mini-pc"
+CONFIG_DEFAULT_DEVICE_TREE="sun50i-h64-remix-mini"
 CONFIG_SPL=y
 CONFIG_MACH_SUN50I=y
 CONFIG_DRAM_CLK=672

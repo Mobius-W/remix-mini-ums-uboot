@@ -2,7 +2,7 @@ name: Build eGON FIXDTB U-Boot (sunxi-fel uboot compatible)
 
 # Produces u-boot-sunxi-with-spl.bin with:
 #   - classic eGON.BT0 container (what `sunxi-fel uboot` understands)
-#   - bootcmd that copies U-Boot's own Remix Mini DTB into the eMMC ext4 rootfs
+#   - bootcmd that copies U-Boot's own Remix mini DTB into the eMMC ext4 rootfs
 #     (ext4write) and then resets
 #
 # The SPL handles the ARM32 boot0 hook and loads U-Boot proper at its real link

@@ -1,4 +1,4 @@
-name: Build Remix Mini RESTORE U-Boot (write 8 MiB boot area back)
+name: Build Remix mini RESTORE U-Boot (write 8 MiB boot area back)
 
 # Purpose: produce a U-Boot whose bootcmd writes 8 MiB from DRAM to eMMC LBA 0,
 # i.e. restores the original Android bootloader captured in

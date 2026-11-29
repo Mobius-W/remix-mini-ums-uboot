@@ -1,7 +1,7 @@
-name: Build Remix Mini FIXDTB U-Boot (write missing DTB into ext4 rootfs)
+name: Build Remix mini FIXDTB U-Boot (write missing DTB into ext4 rootfs)
 
 # Purpose: the Armbian rootfs on eMMC lacks
-#   /boot/dtb/allwinner/sun50i-h64-remix-mini-pc.dtb
+#   /boot/dtb/allwinner/sun50i-h64-remix-mini.dtb
 # (DTS entered upstream Linux only at v6.9; image ships kernel 6.6.62).
 # This U-Boot embeds that DTB, writes it into the ext4 partition with
 # `ext4write`, then resets. The stock Armbian U-Boot then boots normally.
@@ -60,7 +60,7 @@ jobs:
           ls -l u-boot.bin
           echo "--- sanity ---"
           strings u-boot.bin | grep -m1 'FIXDTB-START' || { echo "BOOTCMD MISSING"; exit 1; }
-          strings u-boot.bin | grep -m1 'sun50i-h64-remix-mini-pc.dtb' || { echo "DTB PATH MISSING"; exit 1; }
+          strings u-boot.bin | grep -m1 'sun50i-h64-remix-mini.dtb' || { echo "DTB PATH MISSING"; exit 1; }
           cp u-boot.bin "$GITHUB_WORKSPACE/uboot-fixdtb.bin"
           cp "$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin" "$GITHUB_WORKSPACE/bl31.bin"
 

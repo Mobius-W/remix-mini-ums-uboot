@@ -1,4 +1,4 @@
-name: Build Remix Mini MMC-WRITE U-Boot
+name: Build Remix mini MMC-WRITE U-Boot
 
 # Purpose: produce a U-Boot whose bootcmd copies a pre-loaded disk image from
 # DRAM (placed there over FEL) straight onto the on-board eMMC with `mmc write`.
@@ -7,7 +7,7 @@ name: Build Remix Mini MMC-WRITE U-Boot
 # (host sees only "USB download gadget" with no interface). `mmc write` is core
 # MMC code with no USB dependency, so it removes that whole failure class.
 #
-# DRAM layout assumed (Remix Mini RM1G = 2 GB at 0x40000000..0xC0000000):
+# DRAM layout assumed (Remix mini RM1G = 2 GB at 0x40000000..0xC0000000):
 #   0x44000     BL31            (TF-A, 45 KB)
 #   0x4a000000  u-boot.bin      (TEXT_BASE, ~832 KB)
 #   0x50000000  image chunk 0   (512 MiB)  -> eMMC LBA 0x000000

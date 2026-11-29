@@ -1,4 +1,4 @@
-name: Build Remix Mini TOC0 U-Boot (load new DTB from eMMC for AC200 ethernet)
+name: Build Remix mini TOC0 U-Boot (load new DTB from eMMC for AC200 ethernet)
 
 # TOC0 image (u-boot-sunxi-with-spl.bin) that can be written to eMMC LBA 16 and
 # booted by BROM directly. Unlike toc0fix, its bootcmd loads the NEW DTB from
@@ -70,6 +70,7 @@ jobs:
           xxd -l 16 u-boot-sunxi-with-spl.bin
           strings u-boot.bin | grep -m1 'RM1G-UBOOT-DTB-START' || { echo "BOOTCMD MISSING"; exit 1; }
           strings u-boot.bin | grep -m1 'DTB-EMMC-OK' || { echo "DTB-LOAD HOOK MISSING"; exit 1; }
+          strings u-boot.bin | grep -m1 '/boot/dtb/allwinner/sun50i-h64-remix-mini.dtb' || { echo "DTB PATH MISSING"; exit 1; }
           case "$(xxd -p -l 8 u-boot-sunxi-with-spl.bin)" in
             544f43302e474c48*) echo "TOC0 header OK" ;;
             *) echo "TOC0 HEADER MISSING"; exit 1 ;;

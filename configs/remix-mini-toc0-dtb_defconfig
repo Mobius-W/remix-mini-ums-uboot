@@ -4,7 +4,7 @@
 # i.e. the DTB compiled into U-Boot back on 2026-11-23. That DTB has NO AC200
 # node (verified: dtc dumps 0 "ac200" strings), so the AC200 ethernet driver
 # never probes even though the new kernel has it. This variant instead loads
-# /boot/dtb/allwinner/sun50i-h64-remix-mini-pc.dtb from the Armbian rootfs on
+# /boot/dtb/allwinner/sun50i-h64-remix-mini.dtb from the Armbian rootfs on
 # eMMC — that is the DTB built by remix-mini-armbian CI, WITH the AC200 node.
 #
 # Dual safety:
@@ -16,7 +16,7 @@
 
 CONFIG_ARM=y
 CONFIG_ARCH_SUNXI=y
-CONFIG_DEFAULT_DEVICE_TREE="sun50i-h64-remix-mini-pc"
+CONFIG_DEFAULT_DEVICE_TREE="sun50i-h64-remix-mini"
 CONFIG_SPL=y
 CONFIG_MACH_SUN50I=y
 CONFIG_DRAM_CLK=672
@@ -69,4 +69,4 @@ CONFIG_USB_FUNCTION_MASS_STORAGE=y
 CONFIG_CMD_USB_MASS_STORAGE=y
 
 # DTB is loaded to 0x4fb00000 (free: kernel @0x40080000 ~20MB, rd @0x48000000 ~30MB).
-CONFIG_BOOTCOMMAND="echo RM1G-UBOOT-DTB-START; usb start; if fatload usb 0:1 ${loadaddr} rescue.scr; then echo RESCUE-RUN; source ${loadaddr}; fi; echo DEFAULT-BOOT-EMMC-DTB; setenv bootargs root=LABEL=armbi_root rootwait rw console=tty1 loglevel=7; setenv rdaddr 0x48000000; setenv fdtload 0x4fb00000; ext4load mmc 1:1 ${kernel_addr_r} /boot/Image; ext4load mmc 1:1 ${rdaddr} /boot/uInitrd; if ext4load mmc 1:1 ${fdtload} /boot/dtb/allwinner/sun50i-h64-remix-mini-pc.dtb; then echo DTB-EMMC-OK; setenv fdtuse ${fdtload}; else echo DTB-EMMC-FAIL-USE-INTERNAL; setenv fdtuse ${fdtcontroladdr}; fi; booti ${kernel_addr_r} ${rdaddr}:${filesize} ${fdtuse}"
+CONFIG_BOOTCOMMAND="echo RM1G-UBOOT-DTB-START; usb start; if fatload usb 0:1 ${loadaddr} rescue.scr; then echo RESCUE-RUN; source ${loadaddr}; fi; echo DEFAULT-BOOT-EMMC-DTB; setenv bootargs root=LABEL=armbi_root rootwait rw console=tty1 loglevel=7; setenv rdaddr 0x48000000; setenv fdtload 0x4fb00000; ext4load mmc 1:1 ${kernel_addr_r} /boot/Image; ext4load mmc 1:1 ${rdaddr} /boot/uInitrd; if ext4load mmc 1:1 ${fdtload} /boot/dtb/allwinner/sun50i-h64-remix-mini.dtb; then echo DTB-EMMC-OK; setenv fdtuse ${fdtload}; else echo DTB-EMMC-FAIL-USE-INTERNAL; setenv fdtuse ${fdtcontroladdr}; fi; booti ${kernel_addr_r} ${rdaddr}:${filesize} ${fdtuse}"

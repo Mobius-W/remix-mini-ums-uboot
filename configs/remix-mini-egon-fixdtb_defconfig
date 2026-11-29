@@ -8,7 +8,7 @@
 #     raw u-boot.bin starts with an ARM32 boot0 hook (0x1f 00 00 ea), so TF-A
 #     jumping to offset 0 executes ARM32 machine code in AArch64 state -> hang,
 #     black screen. SPL skips that hook for us.
-#  2) The Armbian rootfs has no sun50i-h64-remix-mini-pc.dtb (DTS entered
+#  2) The Armbian rootfs has no sun50i-h64-remix-mini.dtb (DTS entered
 #     upstream Linux at v6.9; image ships 6.6.62), so boot.scr fails. U-Boot
 #     carries that DTB in its own control FDT (${fdtcontroladdr}); we copy it to
 #     DRAM and use ext4 write support to create the missing file, then reset.
@@ -17,7 +17,7 @@
 
 CONFIG_ARM=y
 CONFIG_ARCH_SUNXI=y
-CONFIG_DEFAULT_DEVICE_TREE="sun50i-h64-remix-mini-pc"
+CONFIG_DEFAULT_DEVICE_TREE="sun50i-h64-remix-mini"
 CONFIG_SPL=y
 CONFIG_MACH_SUN50I=y
 CONFIG_DRAM_CLK=672
@@ -52,4 +52,4 @@ CONFIG_CMD_USB_MASS_STORAGE=y
 CONFIG_USB_EHCI_HCD=y
 CONFIG_USB_OHCI_HCD=y
 
-CONFIG_BOOTCOMMAND="echo FIXDTB-START; setenv bootargs root=LABEL=armbi_root rootwait rw console=tty1 loglevel=7; cp.b ${fdtcontroladdr} 0x49000000 0x10000; ext4write mmc 1:1 0x49000000 /boot/dtb/allwinner/sun50i-h64-remix-mini-pc.dtb 0x10000; echo FIXDTB-END; sleep 3; reset"
+CONFIG_BOOTCOMMAND="echo FIXDTB-START; setenv bootargs root=LABEL=armbi_root rootwait rw console=tty1 loglevel=7; cp.b ${fdtcontroladdr} 0x49000000 0x10000; ext4write mmc 1:1 0x49000000 /boot/dtb/allwinner/sun50i-h64-remix-mini.dtb 0x10000; echo FIXDTB-END; sleep 3; reset"

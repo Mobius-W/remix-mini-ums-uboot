@@ -1,8 +1,8 @@
-name: Build Remix Mini BOOT U-Boot (start Armbian via fdtcontroladdr)
+name: Build Remix mini BOOT U-Boot (start Armbian via fdtcontroladdr)
 
 # Purpose: produce a U-Boot whose bootcmd boots the Armbian rootfs on eMMC using
-# the Remix Mini DTB that is compiled into U-Boot itself (${fdtcontroladdr}).
-# Needed because the Armbian image lacks /boot/dtb/allwinner/sun50i-h64-remix-mini-pc.dtb
+# the Remix mini DTB that is compiled into U-Boot itself (${fdtcontroladdr}).
+# Needed because the Armbian image lacks /boot/dtb/allwinner/sun50i-h64-remix-mini.dtb
 # (DTS entered upstream Linux only at v6.9, image ships 6.6.62).
 # This build never writes to eMMC: it is FEL-loaded straight into DRAM.
 

@@ -45,7 +45,7 @@ jobs:
           BL31="$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin"
           openssl genrsa -out root_key.pem 2048 2>/dev/null
           sed -i 's/dr_mode = "host"/dr_mode = "peripheral"/' \
-            dts/upstream/src/arm64/allwinner/sun50i-h64-remix-mini-pc.dts
+            dts/upstream/src/arm64/allwinner/sun50i-h64-remix-mini.dts
           cp "$GITHUB_WORKSPACE/configs/remix-mini-egon-ums_defconfig" configs/
           sed 's/^CONFIG_BOOTCOMMAND=.*/CONFIG_BOOTCOMMAND="reset"/' \
             configs/remix-mini-egon-ums_defconfig > configs/remix-mini-egon-reset_defconfig

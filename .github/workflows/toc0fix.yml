@@ -1,4 +1,4 @@
-name: Build Remix Mini TOC0 ext4write U-Boot
+name: Build Remix mini TOC0 ext4write U-Boot
 
 # TOC0 image (u-boot-sunxi-with-spl.bin) that can be written to eMMC LBA 16 and
 # booted by BROM directly. Unlike the stock Armbian U-Boot it has
