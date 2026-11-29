@@ -1,4 +1,4 @@
-# Remix Mini (Jide RM1G, H64/A64) — U-Boot that WRITES the missing DTB into ext4
+# Remix mini ( H64/A64) — U-Boot that WRITES the missing DTB into ext4
 #
 # Problem: Armbian image (kernel 6.6.62) has no
 #   /boot/dtb/allwinner/sun50i-h64-remix-mini.dtb

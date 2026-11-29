@@ -1,4 +1,4 @@
-# Remix Mini (Jide RM1G, Allwinner H64/A64) Android 8.1 rescue U-Boot
+# Remix mini ( Allwinner H64/A64) Android 8.1 rescue U-Boot
 #
 # Boot flow:
 #   1. Select eMMC (U-Boot mmc device 1 on this board).
@@ -67,4 +67,4 @@ CONFIG_ENV_IS_NOWHERE=y
 # CONFIG_ENV_IS_IN_FAT is not set
 
 CONFIG_BOOTDELAY=0
-CONFIG_BOOTCOMMAND="echo RM1G-ANDROID81; mmc dev 1; if load mmc 1:1 ${scriptaddr} /boot.scr; then echo RUN-ANDROID81; source ${scriptaddr}; fi; echo ANDROID81-FAILED-UMS; ums 0 mmc 1"
+CONFIG_BOOTCOMMAND="echo REMIX-MINI-ANDROID81; mmc dev 1; if load mmc 1:1 ${scriptaddr} /boot.scr; then echo RUN-ANDROID81; source ${scriptaddr}; fi; echo ANDROID81-FAILED-UMS; ums 0 mmc 1"

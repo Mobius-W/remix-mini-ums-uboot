@@ -1,4 +1,4 @@
-# Remix Mini (Jide RM1G, Allwinner H64/A64) — U-Boot with bootcmd = mmc write
+# Remix mini ( Allwinner H64/A64) — U-Boot with bootcmd = mmc write
 # Purpose: FEL-load this U-Boot into DRAM, then have U-Boot copy a disk image
 #          that the host already placed in DRAM straight onto eMMC.
 #          No USB gadget (UMS) involved at all.

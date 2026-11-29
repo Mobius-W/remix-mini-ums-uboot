@@ -1,4 +1,4 @@
-# Remix Mini (Jide RM1G, Allwinner H64/A64) — U-Boot that BOOTS the Armbian rootfs
+# Remix mini ( Allwinner H64/A64) — U-Boot that BOOTS the Armbian rootfs
 #
 # Why: the Armbian image ships kernel 6.6.62 but its /boot/dtb/allwinner/ has NO
 # sun50i-h64-remix-mini.dtb (that DTS only entered upstream Linux at v6.9), so

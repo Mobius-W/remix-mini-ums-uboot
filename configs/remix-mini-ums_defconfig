@@ -1,4 +1,4 @@
-# Remix Mini (Jide RM1G, Allwinner H64/A64) U-Boot with USB Mass Storage gadget
+# Remix mini ( Allwinner H64/A64) U-Boot with USB Mass Storage gadget
 # Purpose: FEL-load this u-boot to expose the on-board eMMC as a USB disk,
 #          so Armbian can be dd'ed in with no microSD card present.
 # Based on the verified mainline remix-mini-pc_defconfig + UMS gadget options.

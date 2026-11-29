@@ -69,7 +69,7 @@ jobs:
           echo "--- image ---"
           ls -l u-boot-sunxi-with-spl.bin u-boot.bin
           xxd -l 16 u-boot-sunxi-with-spl.bin
-          strings u-boot.bin | grep -m1 'RM1G-UBOOT-START' || { echo "BOOTCMD MISSING"; exit 1; }
+          strings u-boot.bin | grep -m1 'REMIX-MINI-UBOOT-START' || { echo "BOOTCMD MISSING"; exit 1; }
           strings u-boot.bin | grep -m1 'rescue.scr' || { echo "RESCUE HOOK MISSING"; exit 1; }
           case "$(xxd -p -l 8 u-boot-sunxi-with-spl.bin)" in
             544f43302e474c48*) echo "TOC0 header OK" ;;

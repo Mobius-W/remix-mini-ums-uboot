@@ -1,4 +1,4 @@
-# Remix Mini (Jide RM1G, Allwinner H64/A64) — U-Boot with bootcmd = restore 8 MiB boot area
+# Remix mini ( Allwinner H64/A64) — U-Boot with bootcmd = restore 8 MiB boot area
 # Purpose: put the ORIGINAL Android bootloader back on eMMC so Android boots again
 #          and we regain `adb root` + dd, which is the only proven large-transfer
 #          channel on this board (FEL dies every ~100 MB, UMS exposes no LUN).

@@ -74,7 +74,7 @@ jobs:
           echo "--- image ---"
           ls -l u-boot-sunxi-with-spl.bin u-boot.bin
           xxd -l 16 u-boot-sunxi-with-spl.bin
-          strings u-boot.bin | grep -m1 'RM1G-UBOOT-DTB-START' || { echo "BOOTCMD MISSING"; exit 1; }
+          strings u-boot.bin | grep -m1 'REMIX-MINI-UBOOT-DTB-START' || { echo "BOOTCMD MISSING"; exit 1; }
           strings u-boot.bin | grep -m1 'DTB-EMMC-OK' || { echo "DTB-LOAD HOOK MISSING"; exit 1; }
           strings u-boot.bin | grep -m1 '/boot/dtb/allwinner/sun50i-h64-remix-mini.dtb' || { echo "DTB PATH MISSING"; exit 1; }
           case "$(xxd -p -l 8 u-boot-sunxi-with-spl.bin)" in

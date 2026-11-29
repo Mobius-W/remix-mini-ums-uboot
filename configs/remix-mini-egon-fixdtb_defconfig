@@ -1,4 +1,4 @@
-# Remix Mini (Jide RM1G, Allwinner H64/A64) - eGON variant, bootcmd writes missing DTB
+# Remix mini ( Allwinner H64/A64) - eGON variant, bootcmd writes missing DTB
 #
 # Combines two facts learned the hard way:
 #  1) `sunxi-fel uboot` only understands the classic eGON.BT0 container
