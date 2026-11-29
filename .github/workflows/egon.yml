@@ -32,6 +32,9 @@ jobs:
           git -C work/u-boot remote add origin https://github.com/u-boot/u-boot.git
           git -C work/u-boot fetch -q --depth=1 origin 10adf52ed29d31c72fa06c1d9ee311d47c537215
           git -C work/u-boot checkout -q FETCH_HEAD
+          # Upstream U-Boot only ships -pc named board DTS; inject ours.
+          mkdir -p work/u-boot/arch/arm/dts
+          cp dts/sun50i-h64-remix-mini.dts work/u-boot/arch/arm/dts/
 
       - name: Build BL31
         run: |
@@ -45,7 +48,8 @@ jobs:
           BL31="$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin"
           openssl genrsa -out root_key.pem 2048 2>/dev/null
           sed -i 's/dr_mode = "host"/dr_mode = "peripheral"/' \
-            dts/upstream/src/arm64/allwinner/sun50i-h64-remix-mini.dts
+            arch/arm/dts/sun50i-h64-remix-mini.dts
+          grep -q 'dr_mode = "peripheral"' arch/arm/dts/sun50i-h64-remix-mini.dts
           cp "$GITHUB_WORKSPACE/configs/remix-mini-egon-ums_defconfig" configs/
           sed 's/^CONFIG_BOOTCOMMAND=.*/CONFIG_BOOTCOMMAND="reset"/' \
             configs/remix-mini-egon-ums_defconfig > configs/remix-mini-egon-reset_defconfig

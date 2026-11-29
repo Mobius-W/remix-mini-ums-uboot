@@ -41,6 +41,9 @@ jobs:
           git -C work/u-boot remote add origin https://github.com/u-boot/u-boot.git
           git -C work/u-boot fetch -q --depth=1 origin 10adf52ed29d31c72fa06c1d9ee311d47c537215
           git -C work/u-boot checkout -q FETCH_HEAD
+          # Upstream U-Boot only ships -pc named board DTS; inject ours.
+          mkdir -p work/u-boot/arch/arm/dts
+          cp dts/sun50i-h64-remix-mini.dts work/u-boot/arch/arm/dts/
 
       - name: Build BL31
         run: |
