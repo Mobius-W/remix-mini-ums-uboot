@@ -18,6 +18,7 @@ on:
     paths:
       - '.github/workflows/toc0-dtb.yml'
       - 'configs/remix-mini-toc0-dtb_defconfig'
+      - 'dts/sun50i-h64-remix-mini.dts'
 
 jobs:
   build:
@@ -53,6 +54,11 @@ jobs:
       - name: Build TOC0 U-Boot that loads DTB from eMMC
         run: |
           cp configs/remix-mini-toc0-dtb_defconfig work/u-boot/configs/
+          # U-Boot upstream only ships sun50i-h64-remix-mini-pc.dts. Inject our
+          # renamed board DTS so CONFIG_DEFAULT_DEVICE_TREE can build.
+          cp dts/sun50i-h64-remix-mini.dts work/u-boot/arch/arm/dts/
+          grep -q 'model = "Remix mini"' work/u-boot/arch/arm/dts/sun50i-h64-remix-mini.dts
+          grep -q 'compatible = "remix,remix-mini"' work/u-boot/arch/arm/dts/sun50i-h64-remix-mini.dts
           cd work/u-boot
           export CROSS_COMPILE=aarch64-linux-gnu-
           openssl genrsa -out root_key.pem 2048 2>/dev/null
