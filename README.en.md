@@ -1,0 +1,84 @@
+<div align="center">
+
+# Remix mini U-Boot / UMS
+
+**No-SD-card boot bridge between Android 5.1 root and the Armbian image**
+
+[简体中文](README.md)
+
+![Device](https://img.shields.io/badge/Device-Remix%20mini-0A84FF?style=flat-square)
+![Bridge](https://img.shields.io/badge/Bridge-Android%205.1%20%E2%86%92%20UMS-5E5CE6?style=flat-square)
+![Host](https://img.shields.io/badge/Host-macOS%20%2B%20Linux%20%2B%20Windows-30363D?style=flat-square)
+![Boot](https://img.shields.io/badge/Boot-TOC0-2EA043?style=flat-square)
+
+[Quick start](#quick-start) · [Release files](#release-files) · [Install UMS](#install-ums) · [Boot into UMS](#boot-into-ums) · [Flash Armbian](#flash-armbian) · [Safety](#safety) · [Credits](#credits)
+
+</div>
+
+---
+
+This repository provides two verified TOC0 bootloaders: the first exposes eMMC as `UMS disk 0`; the second boots Armbian after the full image has been written.
+
+Previous: [Android 5.1 Root](https://github.com/Mobius-W/remix-mini-android51-root) · Next: [Remix mini Armbian](https://github.com/Mobius-W/remix-mini-armbian)
+
+> [!WARNING]
+> Use only the exact Release files listed below. The bootloaders write only to eMMC user-area LBA16; do not modify the image, rebuild the signed chain, burn eFuse/ROTPK, or write hardware `boot0`/`boot1`/`boot2`.
+
+## Quick start
+
+```text
+Android 5.1 root
+  → write UMS TOC0 to LBA16
+  → cold boot: UMS disk 0
+  → write the full Armbian image
+  → write TOC0-DTB to LBA16
+  → cold boot: Armbian
+```
+
+1. Run `write_ums_android.sh` from Android 5.1 root.
+2. Cold boot and confirm that `UMS disk 0` appears on the host.
+3. Follow the [Armbian flashing guide](https://github.com/Mobius-W/remix-mini-armbian/blob/production-main/armbian/docs/%E5%BC%95%E5%AF%BC%E8%AF%B4%E6%98%8E.en.md) to write the image and TOC0-DTB.
+
+## Release files
+
+| File | Size | SHA256 | Purpose |
+| --- | ---: | --- | --- |
+| `uboot-ums-toc0.bin` | 904,509 | `794ffc4c35f66c1fe342885bae2d2358296c911c579421d186589fbe83a92ea6` | Written from Android root to expose eMMC as UMS |
+| `uboot-toc0-dtb.bin` | 921,037 | `3319177bae410fafa164264af06438f822119eb51eef3d98c9f9929fc7b95fad` | Written over LBA16 after the image to boot Armbian |
+
+```sh
+shasum -a 256 -c SHA256SUMS   # macOS
+sha256sum -c SHA256SUMS       # Linux
+```
+
+## Install UMS
+
+Prerequisites: Android 5.1, complete root, working ADB, and the UMS Release bootloader. Run from this repository:
+
+```sh
+# Set the target serial when multiple ADB devices are connected.
+export ANDROID_SERIAL=<serial>
+bash tools/write_ums_android.sh release/uboot-ums-toc0.bin
+```
+
+The script verifies the bootloader, model, platform, Android version, eMMC capacity and ADB identity. It backs up and verifies LBA0 through the end of the bootloader, then asks for `WRITE-REMIX-MINI-UMS`. It pads the image to 512 bytes, writes LBA16, and compares the complete readback.
+
+Continue only after the sector16 readback PASS line.
+
+## Boot into UMS
+
+Disconnect OTG, power off, connect OTG to the host, then power on normally.
+
+The host should show `UMS disk 0`. The tested 2+16G unit reports `15,634,268,160` bytes; do not mount its partitions before flashing.
+
+## Flash Armbian
+
+Use the [macOS / Linux / Windows flashing guide](https://github.com/Mobius-W/remix-mini-armbian/blob/production-main/armbian/docs/%E5%BC%95%E5%AF%BC%E8%AF%B4%E6%98%8E.en.md) from the main repository. The host script writes the full Armbian image, verifies it, pads `uboot-toc0-dtb.bin` to 512 bytes, writes it to LBA16, and reads it back.
+
+## Safety
+
+These bootloaders replace only eMMC user-area LBA16. Do not modify the image, rebuild the signed chain, burn `rotpk.bin` or eFuse, or write eMMC hardware `boot0`/`boot1`/`boot2`.
+
+## Credits
+
+[ayufan-pine64/boot-tools](https://github.com/ayufan-pine64/boot-tools), [r4nd3l/revived_remix_mini_pc](https://github.com/r4nd3l/revived_remix_mini_pc), U-Boot, TF-A, and the Allwinner sunxi community.
