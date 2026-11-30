@@ -1,7 +1,8 @@
 # Remix mini ( Allwinner H64/A64) U-Boot with USB Mass Storage gadget
-# Purpose: FEL-load this u-boot to expose the on-board eMMC as a USB disk,
-#          so Armbian can be dd'ed in with no microSD card present.
-# Based on the verified mainline remix-mini-pc_defconfig + UMS gadget options.
+# Purpose: install this TOC0 U-Boot at eMMC sector16 from Android 5.1 root,
+#          then cold-boot to expose the on-board eMMC as a USB disk.
+#          FEL-direct UMS loading is not a supported path.
+# Based on the verified mainline Remix mini defconfig + UMS gadget options.
 
 CONFIG_ARM=y
 CONFIG_ARCH_SUNXI=y
@@ -28,7 +29,7 @@ CONFIG_CMD_USB_MASS_STORAGE=y
 
 # --- Auto-enter UMS on startup: expose eMMC as USB disk ---
 # U-Boot MMC numbering on this board (confirmed from a real UART log of the
-# upstream remix-mini-pc_defconfig build):
+# upstream Remix mini defconfig build):
 #   MMC: mmc@1c0f000: 0, mmc@1c10000: 2, mmc@1c11000: 1
 # => eMMC (1c11000) is device 1, NOT 2. "ums 0 mmc 2" pointed at the
 #    1c10000 controller (no card) which is why the host never saw a disk.

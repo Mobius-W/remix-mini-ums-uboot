@@ -2,7 +2,7 @@
 // Copyright (c) 2023 ARM Ltd.
 //
 // Local U-Boot DTS for Remix mini. Based on upstream U-Boot
-// arch/arm/dts/sun50i-h64-remix-mini-pc.dts @ 10adf52ed29d, with only the
+// the upstream Remix mini board DTS @ 10adf52ed29d, with only the
 // board identity renamed (model / compatible). Hardware supply names such
 // as vcc-pc-supply are AXP803 power rails and MUST NOT be renamed.
 // U-Boot uses this DTB only for its own device setup; the kernel gets the
@@ -353,6 +353,12 @@
 };
 
 &usb_otg {
+	/*
+	 * Keep the role used by the hardware-verified UMS Release DTB.  That
+	 * exact binary enumerates as a USB gadget despite dr_mode = "host";
+	 * changing this without a new cold-boot test would invalidate the
+	 * verified flashing path.
+	 */
 	dr_mode = "host";
 	status = "okay";
 };

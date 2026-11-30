@@ -1,11 +1,8 @@
-# Remix mini ( H64/A64) — TOC0 boot U-Boot that loads the NEW DTB from eMMC
+# Remix mini (H64/A64) — TOC0 U-Boot that loads the production DTB from eMMC
 #
-# Why this variant exists: the older toc0fix U-Boot boots with ${fdtcontroladdr},
-# i.e. the DTB compiled into U-Boot back on 2026-11-23. That DTB has NO AC200
-# node (verified: dtc dumps 0 "ac200" strings), so the AC200 ethernet driver
-# never probes even though the new kernel has it. This variant instead loads
-# /boot/dtb/allwinner/sun50i-h64-remix-mini.dtb from the Armbian rootfs on
-# eMMC — that is the DTB built by remix-mini-armbian CI, WITH the AC200 node.
+# This rebuild loads /boot/dtb/allwinner/sun50i-h64-remix-mini.dtb from the
+# Armbian rootfs. The already verified Release bootloader predates the rename
+# and reads the legacy -pc path, which the Armbian image keeps as a compatibility copy.
 #
 # Dual safety:
 #   1) U-disk rescue.scr is sourced first if present (unchanged escape hatch).
