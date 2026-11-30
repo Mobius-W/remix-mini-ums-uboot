@@ -1,0 +1,95 @@
+name: Build Remix mini TOC0 U-Boot (load new DTB from eMMC for AC200 ethernet)
+
+# TOC0 image (u-boot-sunxi-with-spl.bin) installed at eMMC LBA 16 from
+# Android 5.1 root. This rebuild loads the current DTB path from the Armbian
+# rootfs so the kernel sees the AC200 node. The already verified Release binary
+# predates the rename and reads the legacy -pc path; the Armbian image keeps a
+# byte-identical compatibility copy at both paths.
+# Boot order: optional U-disk rescue.scr, then /boot/Image + /boot/uInitrd + DTB.
+# If the on-eMMC DTB load fails, fall back to ${fdtcontroladdr} for Wi-Fi SSH.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/toc0-dtb.yml'
+      - 'configs/remix-mini-toc0-dtb_defconfig'
+      - 'dts/sun50i-h64-remix-mini.dts'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cross toolchain and build deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            git make gcc gcc-aarch64-linux-gnu bison flex bc \
+            libssl-dev libgnutls28-dev device-tree-compiler \
+            python3-dev python3-setuptools python3-pyelftools swig openssl
+
+      - name: Fetch TF-A (BL31) and U-Boot at pinned commits
+        run: |
+          mkdir -p work
+          git init -q work/tfa
+          git -C work/tfa remote add origin https://github.com/ARM-software/arm-trusted-firmware.git
+          git -C work/tfa fetch -q --depth=1 origin 510355478850fb9bb4b064554d3dc2416b8b4b96
+          git -C work/tfa checkout -q FETCH_HEAD
+          git init -q work/u-boot
+          git -C work/u-boot remote add origin https://github.com/u-boot/u-boot.git
+          git -C work/u-boot fetch -q --depth=1 origin 10adf52ed29d31c72fa06c1d9ee311d47c537215
+          git -C work/u-boot checkout -q FETCH_HEAD
+
+      - name: Build BL31 for sun50i_a64
+        run: |
+          make -C work/tfa -s -j"$(nproc)" PLAT=sun50i_a64 bl31
+          ls -l work/tfa/build/sun50i_a64/release/bl31.bin
+
+      - name: Build TOC0 U-Boot that loads DTB from eMMC
+        run: |
+          cp configs/remix-mini-toc0-dtb_defconfig work/u-boot/configs/
+          # Upstream uses a different board-file name; inject the unified Remix mini DTS.
+          cp dts/sun50i-h64-remix-mini.dts work/u-boot/arch/arm/dts/
+          grep -q 'model = "Remix mini"' work/u-boot/arch/arm/dts/sun50i-h64-remix-mini.dts
+          grep -q 'compatible = "remix,remix-mini"' work/u-boot/arch/arm/dts/sun50i-h64-remix-mini.dts
+          cd work/u-boot
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          openssl genrsa -out root_key.pem 2048 2>/dev/null
+          make -s remix-mini-toc0-dtb_defconfig
+          echo "--- resolved config (must all be =y) ---"
+          for s in CMD_EXT4_WRITE FS_EXT4 CMD_EXT4 CMD_USB USB USB_STORAGE USB_EHCI_HCD \
+                   USB_OHCI_HCD FS_FAT CMD_FAT CMD_SOURCE CMD_BOOTI VIDEO; do
+            v=$(grep -E "^CONFIG_${s}=" .config || echo "MISSING")
+            echo "  $s -> $v"
+          done
+          grep -E '^CONFIG_SPL_IMAGE_TYPE' .config || echo "  SPL_IMAGE_TYPE unset (sunxi default)"
+          make -s -j"$(nproc)" BL31="$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin"
+          echo "--- image ---"
+          ls -l u-boot-sunxi-with-spl.bin u-boot.bin
+          xxd -l 16 u-boot-sunxi-with-spl.bin
+          UBOOT_STRINGS=$(strings u-boot.bin)
+          grep -q 'REMIX-MINI-UBOOT-DTB-START' <<< "$UBOOT_STRINGS" || { echo "BOOTCMD MISSING"; exit 1; }
+          grep -q 'DTB-EMMC-OK' <<< "$UBOOT_STRINGS" || { echo "DTB-LOAD HOOK MISSING"; exit 1; }
+          grep -q '/boot/dtb/allwinner/sun50i-h64-remix-mini.dtb' <<< "$UBOOT_STRINGS" || { echo "DTB PATH MISSING"; exit 1; }
+          case "$(xxd -p -l 8 u-boot-sunxi-with-spl.bin)" in
+            544f43302e474c48*) echo "TOC0 header OK" ;;
+            *) echo "TOC0 HEADER MISSING"; exit 1 ;;
+          esac
+          cp u-boot-sunxi-with-spl.bin "$GITHUB_WORKSPACE/uboot-toc0-dtb.bin"
+          cp u-boot.bin "$GITHUB_WORKSPACE/uboot-toc0-dtb-proper.bin"
+          cd "$GITHUB_WORKSPACE"
+          sha256sum uboot-toc0-dtb.bin uboot-toc0-dtb-proper.bin > SHA256SUMS
+          stat -c%s uboot-toc0-dtb.bin
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: toc0-dtb-uboot
+          path: |
+            uboot-toc0-dtb.bin
+            uboot-toc0-dtb-proper.bin
+            SHA256SUMS
+          if-no-files-found: error

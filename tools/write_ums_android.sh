@@ -1,0 +1,115 @@
+#!/bin/bash
+# Write the verified UMS TOC0 to eMMC sector16 from Android 5.1 root.
+# Destructive: this replaces the bootloader at LBA 16. Run only on Remix mini.
+set -euo pipefail
+
+BOOT="${1:-${BOOT:-release/uboot-ums-toc0.bin}}"
+EMMC_DEV="${EMMC_DEV:-/dev/block/mmcblk0}"
+EXPECT_SHA256="${EXPECT_SHA256:-794ffc4c35f66c1fe342885bae2d2358296c911c579421d186589fbe83a92ea6}"
+EXPECT_BYTES=904509
+BACKUP="${BACKUP:-remix-emmc-lba0-$(date -u +%Y%m%dT%H%M%SZ).bin}"
+ACK="${ACK:-}"
+REMOTE=/data/local/tmp/remix-ums-toc0.bin
+
+die(){ echo "ERROR: $*" >&2; exit 1; }
+for cmd in adb python3 cmp mktemp date tr; do
+  command -v "$cmd" >/dev/null || die "required command missing: $cmd"
+done
+[ -f "$BOOT" ] || die "bootloader not found: $BOOT"
+[ "$EMMC_DEV" = /dev/block/mmcblk0 ] || die "refusing unexpected target: $EMMC_DEV"
+
+TMP=$(mktemp -d /tmp/remix-ums.XXXXXX)
+ADB=(adb)
+[ -z "${ANDROID_SERIAL:-}" ] || ADB+=(-s "$ANDROID_SERIAL")
+cleanup(){
+  rm -rf "$TMP"
+  "${ADB[@]}" shell su -c "rm -f '$REMOTE'" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+python3 - "$BOOT" "$TMP/ums.padded" "$EXPECT_SHA256" "$EXPECT_BYTES" <<'PY'
+import hashlib
+import pathlib
+import sys
+
+src, dst = map(pathlib.Path, sys.argv[1:3])
+expected_sha, expected_bytes = sys.argv[3], int(sys.argv[4])
+data = src.read_bytes()
+actual_sha = hashlib.sha256(data).hexdigest()
+if actual_sha != expected_sha:
+    raise SystemExit(f"bootloader SHA256 mismatch: {actual_sha}")
+if len(data) != expected_bytes:
+    raise SystemExit(f"bootloader size mismatch: {len(data)}")
+if data[:8] != b"TOC0.GLH":
+    raise SystemExit("bootloader is not TOC0.GLH")
+if b"bootcmd=ums 0 mmc 1" not in data:
+    raise SystemExit("UMS bootcmd missing")
+pad = (-len(data)) % 512
+dst.write_bytes(data + b"\0" * pad)
+print(f"verified {actual_sha}")
+print(f"padded UMS bootloader: {len(data)} -> {dst.stat().st_size} bytes (+{pad})")
+PY
+PADDED_SIZE=$(python3 -c 'import os,sys; print(os.path.getsize(sys.argv[1]))' "$TMP/ums.padded")
+SECTORS=$((PADDED_SIZE / 512))
+[ "$SECTORS" -gt 0 ] || die "padded bootloader is empty"
+
+[ "$("${ADB[@]}" get-state 2>/dev/null)" = device ] || die "no adb device; set ANDROID_SERIAL if needed"
+ADB_SERIAL=$("${ADB[@]}" get-serialno | tr -d '\r') || die "cannot read adb serial"
+[ -n "$ADB_SERIAL" ] || die "adb serial is empty"
+ROOT_ID=$("${ADB[@]}" shell su -c id 2>/dev/null | tr -d '\r') || die "Android root unavailable"
+grep -q 'uid=0' <<< "$ROOT_ID" || die "Android root unavailable"
+
+check_device(){
+  local model platform release sectors bytes device_type
+  model=$("${ADB[@]}" shell getprop ro.product.device 2>/dev/null | tr -d '\r')
+  platform=$("${ADB[@]}" shell getprop ro.board.platform 2>/dev/null | tr -d '\r')
+  release=$("${ADB[@]}" shell getprop ro.build.version.release 2>/dev/null | tr -d '\r')
+  sectors=$("${ADB[@]}" shell su -c "cat /sys/block/mmcblk0/size" 2>/dev/null | tr -d '\r[:space:]')
+  [ "$(printf '%s' "$model" | tr '[:upper:]' '[:lower:]')" = rm1g ] \
+    || die "not a Remix mini (ro.product.device=$model)"
+  case "$platform" in sun50iw1*) ;; *) die "unexpected SoC platform: $platform" ;; esac
+  case "$release" in 5.1|5.1.*) ;; *) die "expected Android 5.1, found $release" ;; esac
+  [[ "$sectors" =~ ^[0-9]+$ ]] || die "cannot read eMMC sector count"
+  bytes=$((sectors * 512))
+  [ "$bytes" -ge 7000000000 ] && [ "$bytes" -le 17000000000 ] \
+    || die "unexpected eMMC capacity: $bytes bytes"
+  "${ADB[@]}" shell su -c "test -b '$EMMC_DEV'" >/dev/null 2>&1 \
+    || die "$EMMC_DEV is not a block device on Android"
+  device_type=$("${ADB[@]}" shell su -c "cat /sys/block/mmcblk0/device/type" 2>/dev/null | tr -d '\r[:space:]' || true)
+  [ -z "$device_type" ] || [ "$device_type" = MMC ] || die "mmcblk0 device type is $device_type, not MMC"
+  [ "$("${ADB[@]}" get-serialno | tr -d '\r')" = "$ADB_SERIAL" ] || die "adb device changed"
+  echo "device=$model platform=$platform android=$release emmc=$bytes bytes serial=$ADB_SERIAL"
+}
+
+echo "=== verify target before any write ==="
+check_device
+
+if [ "${NO_BACKUP_ACK:-}" = YES-WRITE-UMS-NO-BACKUP ]; then
+  echo "WARNING: sector-area backup skipped by explicit NO_BACKUP_ACK."
+else
+  [ ! -e "$BACKUP" ] || die "backup already exists: $BACKUP"
+  BACKUP_SECTORS=$((16 + SECTORS))
+  echo "=== back up LBA0..$((BACKUP_SECTORS - 1)) to $BACKUP ==="
+  "${ADB[@]}" exec-out su -c "dd if='$EMMC_DEV' bs=512 count=$BACKUP_SECTORS" > "$BACKUP"
+  BACKUP_BYTES=$(python3 -c 'import os,sys; print(os.path.getsize(sys.argv[1]))' "$BACKUP")
+  [ "$BACKUP_BYTES" -eq $((BACKUP_SECTORS * 512)) ] || die "short sector-area backup"
+fi
+
+echo "=== recheck target after backup ==="
+check_device
+if [ "$ACK" != WRITE-REMIX-MINI-UMS ]; then
+  echo "This will overwrite $EMMC_DEV starting at LBA16 with $PADDED_SIZE bytes."
+  printf 'Type WRITE-REMIX-MINI-UMS to continue: ' >&2
+  read -r reply
+  [ "$reply" = WRITE-REMIX-MINI-UMS ] || die "confirmation did not match; nothing written"
+fi
+
+"${ADB[@]}" push "$TMP/ums.padded" "$REMOTE" >/dev/null
+check_device
+"${ADB[@]}" shell su -c "dd if='$REMOTE' of='$EMMC_DEV' bs=512 seek=16 && sync"
+
+echo "== Full UMS bootloader readback =="
+"${ADB[@]}" exec-out su -c "dd if='$EMMC_DEV' bs=512 skip=16 count=$SECTORS" > "$TMP/readback.bin"
+cmp "$TMP/ums.padded" "$TMP/readback.bin" || die "sector16 readback mismatch"
+echo "PASS: sector16 readback matches ($PADDED_SIZE bytes)."
+echo "Unplug OTG, power off, connect OTG to the host, then power on normally."

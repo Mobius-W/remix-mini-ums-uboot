@@ -1,0 +1,74 @@
+name: Build Remix mini UMS U-Boot
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build.yml'
+      - 'configs/remix-mini-ums_defconfig'
+      - 'dts/sun50i-h64-remix-mini.dts'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cross toolchain and build deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            git make gcc gcc-aarch64-linux-gnu bison flex bc \
+            libssl-dev libgnutls28-dev device-tree-compiler \
+            python3-dev python3-setuptools python3-pyelftools swig openssl
+
+      - name: Fetch pinned TF-A and U-Boot
+        run: |
+          mkdir -p work
+          git init -q work/tfa
+          git -C work/tfa remote add origin https://github.com/ARM-software/arm-trusted-firmware.git
+          git -C work/tfa fetch -q --depth=1 origin 510355478850fb9bb4b064554d3dc2416b8b4b96
+          git -C work/tfa checkout -q FETCH_HEAD
+          git init -q work/u-boot
+          git -C work/u-boot remote add origin https://github.com/u-boot/u-boot.git
+          git -C work/u-boot fetch -q --depth=1 origin 10adf52ed29d31c72fa06c1d9ee311d47c537215
+          git -C work/u-boot checkout -q FETCH_HEAD
+          mkdir -p work/u-boot/arch/arm/dts
+          cp dts/sun50i-h64-remix-mini.dts work/u-boot/arch/arm/dts/
+
+      - name: Build BL31
+        run: |
+          make -C work/tfa -s -j"$(nproc)" PLAT=sun50i_a64 bl31
+          ls -l work/tfa/build/sun50i_a64/release/bl31.bin
+
+      - name: Build and verify UMS TOC0
+        run: |
+          set -euo pipefail
+          cp configs/remix-mini-ums_defconfig work/u-boot/configs/
+          cd work/u-boot
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          # This key only wraps the CI artifact. It is not a device ROTPK and is not published.
+          openssl genrsa -out root_key.pem 2048 2>/dev/null
+          make -s remix-mini-ums_defconfig
+          grep -qx 'CONFIG_BOOTCOMMAND="ums 0 mmc 1"' .config
+          make -s -j"$(nproc)" BL31="$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin"
+          test "$(xxd -p -l 8 u-boot-sunxi-with-spl.bin)" = "544f43302e474c48"
+          UBOOT_STRINGS=$(strings u-boot.bin)
+          grep -q 'bootcmd=ums 0 mmc 1' <<< "$UBOOT_STRINGS"
+          grep -q 'Remix mini' <<< "$UBOOT_STRINGS"
+          cp u-boot-sunxi-with-spl.bin "$GITHUB_WORKSPACE/uboot-ums-toc0.bin"
+          cp u-boot.bin "$GITHUB_WORKSPACE/uboot-ums-proper.bin"
+          cd "$GITHUB_WORKSPACE"
+          sha256sum uboot-ums-toc0.bin uboot-ums-proper.bin > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: remix-mini-ums-${{ github.run_number }}
+          path: |
+            uboot-ums-toc0.bin
+            uboot-ums-proper.bin
+            SHA256SUMS
+          if-no-files-found: error
+          retention-days: 90
