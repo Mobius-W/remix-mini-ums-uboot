@@ -8,6 +8,7 @@ EMMC_DEV="${EMMC_DEV:-/dev/block/mmcblk0}"
 EXPECT_SHA256="${EXPECT_SHA256:-794ffc4c35f66c1fe342885bae2d2358296c911c579421d186589fbe83a92ea6}"
 EXPECT_BYTES=904509
 BACKUP="${BACKUP:-remix-emmc-lba0-$(date -u +%Y%m%dT%H%M%SZ).bin}"
+BACKUP_TMP=""
 ACK="${ACK:-}"
 REMOTE=/data/local/tmp/remix-ums-toc0.bin
 
@@ -22,6 +23,7 @@ TMP=$(mktemp -d /tmp/remix-ums.XXXXXX)
 ADB=(adb)
 [ -z "${ANDROID_SERIAL:-}" ] || ADB+=(-s "$ANDROID_SERIAL")
 cleanup(){
+  [ -z "$BACKUP_TMP" ] || rm -f -- "$BACKUP_TMP"
   rm -rf "$TMP"
   "${ADB[@]}" shell su -c "rm -f '$REMOTE'" >/dev/null 2>&1 || true
 }
@@ -56,6 +58,8 @@ SECTORS=$((PADDED_SIZE / 512))
 [ "$("${ADB[@]}" get-state 2>/dev/null)" = device ] || die "no adb device; set ANDROID_SERIAL if needed"
 ADB_SERIAL=$("${ADB[@]}" get-serialno | tr -d '\r') || die "cannot read adb serial"
 [ -n "$ADB_SERIAL" ] || die "adb serial is empty"
+# Lock every later command to the device that passed the identity checks.
+ADB=(adb -s "$ADB_SERIAL")
 ROOT_ID=$("${ADB[@]}" shell su -c id 2>/dev/null | tr -d '\r') || die "Android root unavailable"
 grep -q 'uid=0' <<< "$ROOT_ID" || die "Android root unavailable"
 
@@ -87,13 +91,15 @@ check_device
 if [ "${NO_BACKUP_ACK:-}" = YES-WRITE-UMS-NO-BACKUP ]; then
   echo "WARNING: sector-area backup skipped by explicit NO_BACKUP_ACK."
 else
-  [ ! -e "$BACKUP" ] || die "backup already exists: $BACKUP"
+  [ ! -e "$BACKUP" ] && [ ! -L "$BACKUP" ] || die "backup already exists: $BACKUP"
+  case "$BACKUP" in -*) die "backup path must not start with -" ;; esac
   BACKUP_SECTORS=$((16 + SECTORS))
+  BACKUP_TMP=$(mktemp "${BACKUP}.tmp.XXXXXX")
   echo "=== back up LBA0..$((BACKUP_SECTORS - 1)) to $BACKUP ==="
-  "${ADB[@]}" exec-out su -c "dd if='$EMMC_DEV' bs=512 count=$BACKUP_SECTORS" > "$BACKUP"
-  BACKUP_BYTES=$(python3 -c 'import os,sys; print(os.path.getsize(sys.argv[1]))' "$BACKUP")
+  "${ADB[@]}" exec-out su -c "dd if='$EMMC_DEV' bs=512 count=$BACKUP_SECTORS 2>/dev/null" > "$BACKUP_TMP"
+  BACKUP_BYTES=$(python3 -c 'import os,sys; print(os.path.getsize(sys.argv[1]))' "$BACKUP_TMP")
   [ "$BACKUP_BYTES" -eq $((BACKUP_SECTORS * 512)) ] || die "short sector-area backup"
-  BACKUP_SHA256=$(python3 - "$BACKUP" <<'PY'
+  BACKUP_SHA256=$(python3 - "$BACKUP_TMP" <<'PY'
 import hashlib
 import sys
 h = hashlib.sha256()
@@ -103,8 +109,12 @@ with open(sys.argv[1], "rb") as f:
 print(h.hexdigest())
 PY
 )
-  "${ADB[@]}" exec-out su -c "dd if='$EMMC_DEV' bs=512 count=$BACKUP_SECTORS" > "$TMP/backup-readback.bin"
-  cmp "$BACKUP" "$TMP/backup-readback.bin" || die "sector-area backup readback mismatch"
+  "${ADB[@]}" exec-out su -c "dd if='$EMMC_DEV' bs=512 count=$BACKUP_SECTORS 2>/dev/null" > "$TMP/backup-readback.bin"
+  cmp "$BACKUP_TMP" "$TMP/backup-readback.bin" || die "sector-area backup readback mismatch"
+  # Publish only a complete, independently verified backup; ln never overwrites.
+  ln "$BACKUP_TMP" "$BACKUP"
+  rm -f -- "$BACKUP_TMP"
+  BACKUP_TMP=""
   echo "backup verified: $BACKUP_BYTES bytes sha256=$BACKUP_SHA256"
 fi
 
@@ -122,7 +132,7 @@ check_device
 "${ADB[@]}" shell su -c "dd if='$REMOTE' of='$EMMC_DEV' bs=512 seek=16 && sync"
 
 echo "== Full UMS bootloader readback =="
-"${ADB[@]}" exec-out su -c "dd if='$EMMC_DEV' bs=512 skip=16 count=$SECTORS" > "$TMP/readback.bin"
+"${ADB[@]}" exec-out su -c "dd if='$EMMC_DEV' bs=512 skip=16 count=$SECTORS 2>/dev/null" > "$TMP/readback.bin"
 cmp "$TMP/ums.padded" "$TMP/readback.bin" || die "sector16 readback mismatch"
 echo "PASS: sector16 readback matches ($PADDED_SIZE bytes)."
 echo "Unplug OTG, power off, connect OTG to the host, then power on normally."
