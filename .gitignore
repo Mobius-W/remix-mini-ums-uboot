@@ -1,5 +1,10 @@
 release/*.bin
 remix-emmc-lba0-*.bin
+/work/
+*.pem
+*.key
+/u-boot.bin
+/u-boot-dtb.bin
 __pycache__/
 *.pyc
 .DS_Store

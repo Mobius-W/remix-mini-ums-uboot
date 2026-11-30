@@ -353,6 +353,12 @@
 };
 
 &usb_otg {
+	/*
+	 * Keep the role used by the hardware-verified UMS Release DTB.  That
+	 * exact binary enumerates as a USB gadget despite dr_mode = "host";
+	 * changing this without a new cold-boot test would invalidate the
+	 * verified flashing path.
+	 */
 	dr_mode = "host";
 	status = "okay";
 };

@@ -36,7 +36,7 @@ mkdir -p release
 bash tools/write_ums_android.sh release/uboot-ums-toc0.bin
 ```
 
-脚本要求 `adb shell su -c id` 返回 `uid=0`，核对 `ro.product.device=rm1g`、`sun50iw1` 平台、Android 5.1、eMMC 容量与 ADB 序列；默认把 LBA0 到引导件末尾备份到主机，并要求输入 `WRITE-REMIX-MINI-UMS`。自动补齐 512 字节边界后写入 `/dev/block/mmcblk0` 的 LBA16，再通过 `adb exec-out` 完整回读比对。若设备弹 root 授权，请在设备上允许。非交互执行可用 `ACK=WRITE-REMIX-MINI-UMS`；只有明确不需要备份时才设置 `NO_BACKUP_ACK=YES-WRITE-UMS-NO-BACKUP`。
+脚本要求 `adb shell su -c id` 返回 `uid=0`，核对 `ro.product.device=rm1g`、`sun50iw1` 平台、Android 5.1、eMMC 容量与 ADB 序列；默认把 LBA0 到引导件末尾备份到主机，校验备份长度、SHA256 并再次读回比对，然后要求输入 `WRITE-REMIX-MINI-UMS`。自动补齐 512 字节边界后写入 `/dev/block/mmcblk0` 的 LBA16，再通过 `adb exec-out` 完整回读比对。若设备弹 root 授权，请在设备上允许。非交互执行可用 `ACK=WRITE-REMIX-MINI-UMS`；只有明确不需要备份时才设置 `NO_BACKUP_ACK=YES-WRITE-UMS-NO-BACKUP`。
 
 ### 2. 冷启进入 UMS
 

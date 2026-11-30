@@ -93,6 +93,19 @@ else
   "${ADB[@]}" exec-out su -c "dd if='$EMMC_DEV' bs=512 count=$BACKUP_SECTORS" > "$BACKUP"
   BACKUP_BYTES=$(python3 -c 'import os,sys; print(os.path.getsize(sys.argv[1]))' "$BACKUP")
   [ "$BACKUP_BYTES" -eq $((BACKUP_SECTORS * 512)) ] || die "short sector-area backup"
+  BACKUP_SHA256=$(python3 - "$BACKUP" <<'PY'
+import hashlib
+import sys
+h = hashlib.sha256()
+with open(sys.argv[1], "rb") as f:
+    for chunk in iter(lambda: f.read(1024 * 1024), b""):
+        h.update(chunk)
+print(h.hexdigest())
+PY
+)
+  "${ADB[@]}" exec-out su -c "dd if='$EMMC_DEV' bs=512 count=$BACKUP_SECTORS" > "$TMP/backup-readback.bin"
+  cmp "$BACKUP" "$TMP/backup-readback.bin" || die "sector-area backup readback mismatch"
+  echo "backup verified: $BACKUP_BYTES bytes sha256=$BACKUP_SHA256"
 fi
 
 echo "=== recheck target after backup ==="
