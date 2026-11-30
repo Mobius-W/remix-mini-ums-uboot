@@ -58,12 +58,17 @@ Prerequisites: Android 5.1, complete root, working ADB, and the UMS Release boot
 ```sh
 # Set the target serial when multiple ADB devices are connected.
 export ANDROID_SERIAL=<serial>
-bash tools/write_ums_android.sh release/uboot-ums-toc0.bin
+bash tools/write_ums_android.sh /path/to/uboot-ums-toc0.bin
 ```
+
+<details>
+<summary><b>Verification and backup behavior</b></summary>
 
 The script verifies the bootloader, model, platform, Android version, eMMC capacity and ADB identity. It backs up and verifies LBA0 through the end of the bootloader, then asks for `WRITE-REMIX-MINI-UMS`. It pads the image to 512 bytes, writes LBA16, and compares the complete readback.
 
 Continue only after the sector16 readback PASS line.
+
+</details>
 
 ## Boot into UMS
 
@@ -82,3 +87,9 @@ These bootloaders replace only eMMC user-area LBA16. Do not modify the image, re
 ## Credits
 
 [ayufan-pine64/boot-tools](https://github.com/ayufan-pine64/boot-tools), [r4nd3l/revived_remix_mini_pc](https://github.com/r4nd3l/revived_remix_mini_pc), U-Boot, TF-A, and the Allwinner sunxi community.
+
+## Support the author
+
+This README was completed by the author's AI assistant. If this project helped you, you are welcome to support the author with the QR code below.
+
+![WeChat Pay QR code](assets/wechat-pay.png)
