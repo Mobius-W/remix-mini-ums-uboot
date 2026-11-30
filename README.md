@@ -58,12 +58,17 @@ sha256sum -c SHA256SUMS       # Linux
 ```sh
 # 连接多台 ADB 设备时，先设置目标序列号。
 export ANDROID_SERIAL=<serial>
-bash tools/write_ums_android.sh release/uboot-ums-toc0.bin
+bash tools/write_ums_android.sh /path/to/uboot-ums-toc0.bin
 ```
+
+<details>
+<summary><b>脚本校验与备份行为</b></summary>
 
 脚本会校验引导件、机型、平台、Android 版本、eMMC 容量与 ADB 身份；备份并校验 LBA0 至引导件末尾后，要求输入 `WRITE-REMIX-MINI-UMS`。随后补零到 512 字节边界，写入 LBA16，并完整回读比对。
 
 仅在脚本输出 sector16 回读 PASS 后继续。
+
+</details>
 
 ## 冷启进入 UMS
 
@@ -82,3 +87,9 @@ bash tools/write_ums_android.sh release/uboot-ums-toc0.bin
 ## 致谢
 
 [ayufan-pine64/boot-tools](https://github.com/ayufan-pine64/boot-tools)、[r4nd3l/revived_remix_mini_pc](https://github.com/r4nd3l/revived_remix_mini_pc)、U-Boot、TF-A 与 Allwinner sunxi 社区。
+
+## 支持作者
+
+本 README 内容均由作者的 AI 助手完成。如果这个项目帮到了你，欢迎通过下方二维码支持作者。
+
+![微信收款码](assets/wechat-pay.png)
