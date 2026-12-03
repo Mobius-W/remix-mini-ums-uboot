@@ -18,7 +18,7 @@
 
 / {
 	model = "Remix mini";
-	compatible = "remix,remix-mini", "allwinner,sun50i-h64",
+	compatible = "jide,remix-mini", "allwinner,sun50i-h64",
 		     "allwinner,sun50i-a64";
 
 	aliases {
