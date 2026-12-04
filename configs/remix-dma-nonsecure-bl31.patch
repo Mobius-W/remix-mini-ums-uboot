@@ -1,0 +1,33 @@
+diff --git a/plat/allwinner/common/sunxi_security.c b/plat/allwinner/common/sunxi_security.c
+index 98b91c3..331b2f7 100644
+--- a/plat/allwinner/common/sunxi_security.c
++++ b/plat/allwinner/common/sunxi_security.c
+@@ -8,6 +8,7 @@
+ #include <lib/mmio.h>
+ 
+ #include <sunxi_ccu.h>
++#include <sunxi_def.h>
+ #include <sunxi_mmap.h>
+ #include <sunxi_private.h>
+ #include <sunxi_spc.h>
+@@ -35,6 +36,18 @@ void sunxi_security_setup(void)
+ 	/* Set R_PRCM bus clocks to non-secure */
+ 	mmio_write_32(SUNXI_R_PRCM_SEC_SWITCH_REG, 0x1);
+ 
+-	/* Set all DMA channels (16 max.) to non-secure */
+-	mmio_write_32(SUNXI_DMA_BASE + DMA_SEC_REG, 0xffff);
++	/*
++	 * Release all DMA channels to the non-secure world.
++	 *
++	 * DMA_SEC_REG is a bitmap where a SET bit marks the channel as SECURE.
++	 * On A64/H64 (Remix mini) the reset value is 0xff and Linux runs
++	 * non-secure, so its DMA register writes are silently dropped while the
++	 * bits stay set: no transfers, no DMA IRQ, and ALSA fails with EIO
++	 * (HDMI and 3.5mm audio alike). Writing 0xffff therefore LOCKS all
++	 * channels instead of releasing them; use 0 on A64.
++	 */
++	if (sunxi_read_soc_id() == SUNXI_SOC_A64)
++		mmio_write_32(SUNXI_DMA_BASE + DMA_SEC_REG, 0);
++	else
++		mmio_write_32(SUNXI_DMA_BASE + DMA_SEC_REG, 0xffff);
+ }

@@ -43,17 +43,21 @@ jobs:
           git -C work/u-boot fetch -q --depth=1 origin 10adf52ed29d31c72fa06c1d9ee311d47c537215
           git -C work/u-boot checkout -q FETCH_HEAD
 
-      # Remix mini 的 secure boot 把 8 个 DMA 通道全标为 secure(0x1c02020=0xff)，
-      # Linux 非安全态写 DMA 被硬件静默忽略 → 无 IRQ、HDMI/3.5mm 音频 EIO。
-      # 在 SPL 安全态(tzpc_init 之后)写 0 释放全部 DMA 通道为 non-secure。
-      # 实机已验证：解锁后 DMA IRQ 增长、aplay 出声。patch 只作用于 SPL(CONFIG_XPL_BUILD)。
-      - name: Apply DMA non-secure patch (SPL unlock for HDMI audio)
+      # Remix mini 的 secure boot 把 8 个 DMA 通道标为 secure(0x1c02020=0xff)，
+      # Linux 非安全态写 DMA 被硬件静默丢弃 → 无 IRQ、HDMI/3.5mm 音频 EIO。
+      # 关键：TF-A 的 sunxi_security_setup() 在 BL31 里写 DMA_SEC_REG=0xffff，
+      # 注释说是 non-secure，但 A64 的位语义是 1=secure，等于把通道全部锁死。
+      # 因此解锁必须放在 BL31(EL3)，并改为 A64 写 0。
+      # 放在 SPL 里无效：BL31 在其之后运行，会用 0xffff 覆盖回去（已实测）。
+      - name: Apply DMA non-secure patch (BL31 unlock for HDMI audio)
         run: |
           set -euo pipefail
-          git -C work/u-boot apply "$GITHUB_WORKSPACE/configs/remix-dma-nonsecure.patch"
-          grep -n 'writel(0, 0x01c02020)' work/u-boot/arch/arm/mach-sunxi/board.c \
-            || { echo "::error::DMA unlock patch did not land in board.c"; exit 1; }
-          echo "  OK   DMA non-secure unlock applied in SPL board_init_f()"
+          git -C work/tfa apply "$GITHUB_WORKSPACE/configs/remix-dma-nonsecure-bl31.patch"
+          grep -q 'mmio_write_32(SUNXI_DMA_BASE + DMA_SEC_REG, 0);' work/tfa/plat/allwinner/common/sunxi_security.c \
+            || { echo "::error::BL31 DMA unlock (write 0) did not land in sunxi_security.c"; exit 1; }
+          grep -q 'sunxi_read_soc_id() == SUNXI_SOC_A64' work/tfa/plat/allwinner/common/sunxi_security.c \
+            || { echo "::error::A64 guard missing in sunxi_security_setup()"; exit 1; }
+          echo "  OK   DMA non-secure unlock applied in TF-A sunxi_security_setup() (A64 -> 0)"
 
       - name: Build BL31 for sun50i_a64
         run: |
