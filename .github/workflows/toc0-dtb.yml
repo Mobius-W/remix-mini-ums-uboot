@@ -65,8 +65,13 @@ jobs:
           cp configs/remix-mini-toc0-dtb_defconfig work/u-boot/configs/
           # Upstream uses a different board-file name; inject the unified Remix mini DTS.
           cp dts/sun50i-h64-remix-mini.dts work/u-boot/arch/arm/dts/
-          grep -q 'model = "Remix mini"' work/u-boot/arch/arm/dts/sun50i-h64-remix-mini.dts
-          grep -q 'compatible = "remix,remix-mini"' work/u-boot/arch/arm/dts/sun50i-h64-remix-mini.dts
+          # NOTE: board identity is "jide,remix-mini" (renamed from remix,remix-mini).
+          # Keep this in sync with dts/sun50i-h64-remix-mini.dts, and fail loudly
+          # instead of dying silently under `set -e`.
+          grep -q 'model = "Remix mini"' work/u-boot/arch/arm/dts/sun50i-h64-remix-mini.dts \
+            || { echo "::error::DTS model missing/wrong"; exit 1; }
+          grep -q 'compatible = "jide,remix-mini"' work/u-boot/arch/arm/dts/sun50i-h64-remix-mini.dts \
+            || { echo "::error::DTS compatible is not jide,remix-mini"; exit 1; }
           cd work/u-boot
           export CROSS_COMPILE=aarch64-linux-gnu-
           openssl genrsa -out root_key.pem 2048 2>/dev/null
