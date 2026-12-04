@@ -1,5 +1,5 @@
 diff --git a/plat/allwinner/common/sunxi_security.c b/plat/allwinner/common/sunxi_security.c
-index 98b91c3..331b2f7 100644
+index 98b91c3..1c70d8d 100644
 --- a/plat/allwinner/common/sunxi_security.c
 +++ b/plat/allwinner/common/sunxi_security.c
 @@ -8,6 +8,7 @@
@@ -10,7 +10,7 @@ index 98b91c3..331b2f7 100644
  #include <sunxi_mmap.h>
  #include <sunxi_private.h>
  #include <sunxi_spc.h>
-@@ -35,6 +36,18 @@ void sunxi_security_setup(void)
+@@ -35,6 +36,29 @@ void sunxi_security_setup(void)
  	/* Set R_PRCM bus clocks to non-secure */
  	mmio_write_32(SUNXI_R_PRCM_SEC_SWITCH_REG, 0x1);
  
@@ -20,14 +20,25 @@ index 98b91c3..331b2f7 100644
 +	 * Release all DMA channels to the non-secure world.
 +	 *
 +	 * DMA_SEC_REG is a bitmap where a SET bit marks the channel as SECURE.
-+	 * On A64/H64 (Remix mini) the reset value is 0xff and Linux runs
-+	 * non-secure, so its DMA register writes are silently dropped while the
-+	 * bits stay set: no transfers, no DMA IRQ, and ALSA fails with EIO
-+	 * (HDMI and 3.5mm audio alike). Writing 0xffff therefore LOCKS all
-+	 * channels instead of releasing them; use 0 on A64.
++	 * On A64/H64 (Remix mini) the reset value is 0xff while Linux runs
++	 * non-secure, so its DMA register writes are silently dropped as long as
++	 * the bits stay set: no transfers, no DMA IRQ, and ALSA fails with EIO
++	 * (HDMI and 3.5mm alike). Writing 0xffff therefore LOCKS every channel
++	 * instead of releasing it.
++	 *
++	 * BL31 runs long before anything enables the DMA bus clock, and writes to
++	 * an unclocked peripheral are dropped on the floor - which is why this
++	 * must clock and deassert reset first, then clear the secure bits.
 +	 */
-+	if (sunxi_read_soc_id() == SUNXI_SOC_A64)
++	if (sunxi_read_soc_id() == SUNXI_SOC_A64) {
++		/* AHB1 gate for DMA: CCU+0x060 bit 6 */
++		mmio_write_32(SUNXI_CCU_BASE + 0x060,
++			      mmio_read_32(SUNXI_CCU_BASE + 0x060) | (1U << 6));
++		/* AHB1 reset for DMA: CCU+0x2c0 bit 6 (1 = deassert) */
++		mmio_write_32(SUNXI_CCU_BASE + 0x2c0,
++			      mmio_read_32(SUNXI_CCU_BASE + 0x2c0) | (1U << 6));
 +		mmio_write_32(SUNXI_DMA_BASE + DMA_SEC_REG, 0);
-+	else
++	} else {
 +		mmio_write_32(SUNXI_DMA_BASE + DMA_SEC_REG, 0xffff);
++	}
  }
