@@ -43,6 +43,18 @@ jobs:
           git -C work/u-boot fetch -q --depth=1 origin 10adf52ed29d31c72fa06c1d9ee311d47c537215
           git -C work/u-boot checkout -q FETCH_HEAD
 
+      # Remix mini 的 secure boot 把 8 个 DMA 通道全标为 secure(0x1c02020=0xff)，
+      # Linux 非安全态写 DMA 被硬件静默忽略 → 无 IRQ、HDMI/3.5mm 音频 EIO。
+      # 在 SPL 安全态(tzpc_init 之后)写 0 释放全部 DMA 通道为 non-secure。
+      # 实机已验证：解锁后 DMA IRQ 增长、aplay 出声。patch 只作用于 SPL(CONFIG_XPL_BUILD)。
+      - name: Apply DMA non-secure patch (SPL unlock for HDMI audio)
+        run: |
+          set -euo pipefail
+          git -C work/u-boot apply "$GITHUB_WORKSPACE/configs/remix-dma-nonsecure.patch"
+          grep -n 'writel(0, 0x01c02020)' work/u-boot/arch/arm/mach-sunxi/board.c \
+            || { echo "::error::DMA unlock patch did not land in board.c"; exit 1; }
+          echo "  OK   DMA non-secure unlock applied in SPL board_init_f()"
+
       - name: Build BL31 for sun50i_a64
         run: |
           make -C work/tfa -s -j"$(nproc)" PLAT=sun50i_a64 bl31

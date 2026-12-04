@@ -1,0 +1,18 @@
+diff --git a/arch/arm/mach-sunxi/board.c b/arch/arm/mach-sunxi/board.c
+index 432b1c1..9930cd2 100644
+--- a/arch/arm/mach-sunxi/board.c
++++ b/arch/arm/mach-sunxi/board.c
+@@ -476,6 +476,13 @@ void board_init_f(ulong dummy)
+ 	/* Enable non-secure access to some peripherals */
+ 	tzpc_init();
+ 
++	/* Remix mini: secure boot sets SECURE_REG(0x1c02020)=0xff, marking
++	 * all DMA channels secure. Linux is non-secure so its DMA register
++	 * writes are silently ignored -> no IRQ, audio fails with EIO.
++	 * Release DMA to non-secure here while still in secure SPL.
++	 */
++	writel(0, 0x01c02020);
++
+ 	timer_init();
+ 	clock_init();
+ 	gpio_init();
