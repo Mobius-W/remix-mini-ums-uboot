@@ -354,12 +354,13 @@
 
 &usb_otg {
 	/*
-	 * Keep the role used by the hardware-verified UMS Release DTB.  That
-	 * exact binary enumerates as a USB gadget despite dr_mode = "host";
-	 * changing this without a new cold-boot test would invalidate the
-	 * verified flashing path.
+	 * FEL-to-UMS needs the OTG port in gadget mode. Empirical 2026-12-05:
+	 * with dr_mode = "host" neither the historical UMS build nor the new
+	 * fel-ums build enumerates as a USB disk (control experiment: the
+	 * historically "working" uboot-ums.bin also fails on this flow).
+	 * 2026-11-23 diagnosis pinned the same root cause.
 	 */
-	dr_mode = "host";
+	dr_mode = "peripheral";
 	status = "okay";
 };
 
