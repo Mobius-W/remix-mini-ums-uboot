@@ -2,11 +2,21 @@ name: Build Remix mini UMS U-Boot
 
 on:
   workflow_dispatch:
+    inputs:
+      build_type:
+        description: "Build type: 'ums' for standard UMS, 'fel-ums' for FEL-to-UMS memory loading"
+        required: false
+        default: "ums"
+        type: choice
+        options:
+          - ums
+          - fel-ums
   push:
     branches: [main]
     paths:
       - '.github/workflows/build.yml'
       - 'configs/remix-mini-ums_defconfig'
+      - 'configs-fel/remix-mini-fel-ums_defconfig'
       - 'dts/sun50i-h64-remix-mini.dts'
 
 jobs:
@@ -45,30 +55,47 @@ jobs:
       - name: Build and verify UMS TOC0
         run: |
           set -euo pipefail
-          cp configs/remix-mini-ums_defconfig work/u-boot/configs/
+          
+          # Determine which config to use based on input
+          BUILD_TYPE="${{ inputs.build_type || 'ums' }}"
+          if [ "$BUILD_TYPE" = "fel-ums" ]; then
+            CONFIG_FILE="configs-fel/remix-mini-fel-ums_defconfig"
+            OUTPUT_PREFIX="remix-mini-fel-ums"
+          else
+            CONFIG_FILE="configs/remix-mini-ums_defconfig"
+            OUTPUT_PREFIX="uboot-ums"
+          fi
+          
+          echo "Building $BUILD_TYPE using $CONFIG_FILE"
+          cp "$CONFIG_FILE" work/u-boot/configs/
           cd work/u-boot
           export CROSS_COMPILE=aarch64-linux-gnu-
           # This key only wraps the CI artifact. It is not a device ROTPK and is not published.
           openssl genrsa -out root_key.pem 2048 2>/dev/null
-          make -s remix-mini-ums_defconfig
+          
+          # Extract config name from file path
+          CONFIG_NAME=$(basename "$CONFIG_FILE" .dts)
+          make -s "$CONFIG_NAME"
+          
           grep -qx 'CONFIG_BOOTCOMMAND="ums 0 mmc 1"' .config
           make -s -j"$(nproc)" BL31="$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin"
           test "$(xxd -p -l 8 u-boot-sunxi-with-spl.bin)" = "544f43302e474c48"
           UBOOT_STRINGS=$(strings u-boot.bin)
           grep -q 'bootcmd=ums 0 mmc 1' <<< "$UBOOT_STRINGS"
           grep -q 'Remix mini' <<< "$UBOOT_STRINGS"
-          cp u-boot-sunxi-with-spl.bin "$GITHUB_WORKSPACE/uboot-ums-toc0.bin"
-          cp u-boot.bin "$GITHUB_WORKSPACE/uboot-ums-proper.bin"
+          
+          cp u-boot-sunxi-with-spl.bin "$GITHUB_WORKSPACE/${OUTPUT_PREFIX}-toc0.bin"
+          cp u-boot.bin "$GITHUB_WORKSPACE/${OUTPUT_PREFIX}-proper.bin"
           cd "$GITHUB_WORKSPACE"
-          sha256sum uboot-ums-toc0.bin uboot-ums-proper.bin > SHA256SUMS
+          sha256sum ${OUTPUT_PREFIX}-toc0.bin ${OUTPUT_PREFIX}-proper.bin > SHA256SUMS
           cat SHA256SUMS
 
       - uses: actions/upload-artifact@v4
         with:
-          name: remix-mini-ums-${{ github.run_number }}
+          name: remix-mini-${{ inputs.build_type || 'ums' }}-${{ github.run_number }}
           path: |
-            uboot-ums-toc0.bin
-            uboot-ums-proper.bin
+            ${{ inputs.build_type == 'fel-ums' && 'remix-mini-fel-ums-toc0.bin' || 'uboot-ums-toc0.bin' }}
+            ${{ inputs.build_type == 'fel-ums' && 'remix-mini-fel-ums-proper.bin' || 'uboot-ums-proper.bin' }}
             SHA256SUMS
           if-no-files-found: error
           retention-days: 90
