@@ -22,10 +22,31 @@ done
 TMP=$(mktemp -d /tmp/remix-ums.XXXXXX)
 ADB=(adb)
 [ -z "${ANDROID_SERIAL:-}" ] || ADB+=(-s "$ANDROID_SERIAL")
+
+# adbd on Remix mini 5.1 already runs as root.  Calling `adb shell su -c ...`
+# in that state drops into an interactive su prompt and blocks forever
+# (observed 2026-12-05: a 30-minute stall with no output).  Smoke-test the
+# shell once and use the direct path when it is already uid=0.
+SHELL_IS_ROOT=no
+root_cmd(){      # $1: command string; stdout kept, stderr discarded by caller
+  if [ "$SHELL_IS_ROOT" = yes ]; then
+    "${ADB[@]}" shell "$1"
+  else
+    "${ADB[@]}" shell su -c "$1"
+  fi
+}
+root_exec_out(){ # $1: command string; binary-safe stdout via exec-out
+  if [ "$SHELL_IS_ROOT" = yes ]; then
+    "${ADB[@]}" exec-out "$1"
+  else
+    "${ADB[@]}" exec-out su -c "$1"
+  fi
+}
+
 cleanup(){
   [ -z "$BACKUP_TMP" ] || rm -f -- "$BACKUP_TMP"
   rm -rf "$TMP"
-  "${ADB[@]}" shell su -c "rm -f '$REMOTE'" >/dev/null 2>&1 || true
+  root_cmd "rm -f '$REMOTE'" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -60,26 +81,34 @@ ADB_SERIAL=$("${ADB[@]}" get-serialno | tr -d '\r') || die "cannot read adb seri
 [ -n "$ADB_SERIAL" ] || die "adb serial is empty"
 # Lock every later command to the device that passed the identity checks.
 ADB=(adb -s "$ADB_SERIAL")
-ROOT_ID=$("${ADB[@]}" shell su -c id 2>/dev/null | tr -d '\r') || die "Android root unavailable"
+_shell_id=$("${ADB[@]}" shell id 2>/dev/null | tr -d '\r' || true)
+case "$_shell_id" in *uid=0*) SHELL_IS_ROOT=yes ;; esac
+ROOT_ID=$(root_cmd id 2>/dev/null | tr -d '\r') || die "Android root unavailable"
 grep -q 'uid=0' <<< "$ROOT_ID" || die "Android root unavailable"
 
 check_device(){
-  local model platform release sectors bytes device_type
+  local model platform hw release sectors bytes device_type
   model=$("${ADB[@]}" shell getprop ro.product.device 2>/dev/null | tr -d '\r')
   platform=$("${ADB[@]}" shell getprop ro.board.platform 2>/dev/null | tr -d '\r')
+  # Jide ships ro.board.platform=rabbit (a marketing name), not the SoC.
+  # /proc/cpuinfo reports Hardware: sun50iw1p1 on this board.
+  hw=$("${ADB[@]}" shell "sed -n 's/^Hardware[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo" 2>/dev/null | tr -d '\r')
   release=$("${ADB[@]}" shell getprop ro.build.version.release 2>/dev/null | tr -d '\r')
-  sectors=$("${ADB[@]}" shell su -c "cat /sys/block/mmcblk0/size" 2>/dev/null | tr -d '\r[:space:]')
+  sectors=$(root_cmd "cat /sys/block/mmcblk0/size" 2>/dev/null | tr -d '\r[:space:]')
   [ "$(printf '%s' "$model" | tr '[:upper:]' '[:lower:]')" = rm1g ] \
     || die "not a Remix mini (ro.product.device=$model)"
-  case "$platform" in sun50iw1*) ;; *) die "unexpected SoC platform: $platform" ;; esac
+  case "$platform|$hw" in
+    *sun50iw1*) ;;
+    *) die "unexpected SoC: ro.board.platform=$platform Hardware=$hw" ;;
+  esac
   case "$release" in 5.1|5.1.*) ;; *) die "expected Android 5.1, found $release" ;; esac
   [[ "$sectors" =~ ^[0-9]+$ ]] || die "cannot read eMMC sector count"
   bytes=$((sectors * 512))
   [ "$bytes" -ge 7000000000 ] && [ "$bytes" -le 17000000000 ] \
     || die "unexpected eMMC capacity: $bytes bytes"
-  "${ADB[@]}" shell su -c "test -b '$EMMC_DEV'" >/dev/null 2>&1 \
+  root_cmd "test -b '$EMMC_DEV'" >/dev/null 2>&1 \
     || die "$EMMC_DEV is not a block device on Android"
-  device_type=$("${ADB[@]}" shell su -c "cat /sys/block/mmcblk0/device/type" 2>/dev/null | tr -d '\r[:space:]' || true)
+  device_type=$(root_cmd "cat /sys/block/mmcblk0/device/type" 2>/dev/null | tr -d '\r[:space:]' || true)
   [ -z "$device_type" ] || [ "$device_type" = MMC ] || die "mmcblk0 device type is $device_type, not MMC"
   [ "$("${ADB[@]}" get-serialno | tr -d '\r')" = "$ADB_SERIAL" ] || die "adb device changed"
   echo "device=$model platform=$platform android=$release emmc=$bytes bytes serial=$ADB_SERIAL"
@@ -96,7 +125,7 @@ else
   BACKUP_SECTORS=$((16 + SECTORS))
   BACKUP_TMP=$(mktemp "${BACKUP}.tmp.XXXXXX")
   echo "=== back up LBA0..$((BACKUP_SECTORS - 1)) to $BACKUP ==="
-  "${ADB[@]}" exec-out su -c "dd if='$EMMC_DEV' bs=512 count=$BACKUP_SECTORS 2>/dev/null" > "$BACKUP_TMP"
+  root_exec_out "dd if='$EMMC_DEV' bs=512 count=$BACKUP_SECTORS 2>/dev/null" > "$BACKUP_TMP"
   BACKUP_BYTES=$(python3 -c 'import os,sys; print(os.path.getsize(sys.argv[1]))' "$BACKUP_TMP")
   [ "$BACKUP_BYTES" -eq $((BACKUP_SECTORS * 512)) ] || die "short sector-area backup"
   BACKUP_SHA256=$(python3 - "$BACKUP_TMP" <<'PY'
@@ -109,7 +138,7 @@ with open(sys.argv[1], "rb") as f:
 print(h.hexdigest())
 PY
 )
-  "${ADB[@]}" exec-out su -c "dd if='$EMMC_DEV' bs=512 count=$BACKUP_SECTORS 2>/dev/null" > "$TMP/backup-readback.bin"
+  root_exec_out "dd if='$EMMC_DEV' bs=512 count=$BACKUP_SECTORS 2>/dev/null" > "$TMP/backup-readback.bin"
   cmp "$BACKUP_TMP" "$TMP/backup-readback.bin" || die "sector-area backup readback mismatch"
   # Publish only a complete, independently verified backup; ln never overwrites.
   ln "$BACKUP_TMP" "$BACKUP"
@@ -129,10 +158,10 @@ fi
 
 "${ADB[@]}" push "$TMP/ums.padded" "$REMOTE" >/dev/null
 check_device
-"${ADB[@]}" shell su -c "dd if='$REMOTE' of='$EMMC_DEV' bs=512 seek=16 && sync"
+root_cmd "dd if='$REMOTE' of='$EMMC_DEV' bs=512 seek=16 && sync"
 
 echo "== Full UMS bootloader readback =="
-"${ADB[@]}" exec-out su -c "dd if='$EMMC_DEV' bs=512 skip=16 count=$SECTORS 2>/dev/null" > "$TMP/readback.bin"
+root_exec_out "dd if='$EMMC_DEV' bs=512 skip=16 count=$SECTORS 2>/dev/null" > "$TMP/readback.bin"
 cmp "$TMP/ums.padded" "$TMP/readback.bin" || die "sector16 readback mismatch"
 echo "PASS: sector16 readback matches ($PADDED_SIZE bytes)."
 echo "Unplug OTG, power off, connect OTG to the host, then power on normally."

@@ -68,6 +68,12 @@ The script verifies the bootloader, model, platform, Android version, eMMC capac
 
 Continue only after the sector16 readback PASS line.
 
+**Known pitfalls (measured 2026-12-05)**
+
+- `adbd` already runs as root on Android 5.1. In that state `adb shell su -c ...` drops into an interactive su prompt and hangs forever (30 minutes with no output in our run). The script now probes `adb shell id` once and uses the direct path when it is already `uid=0`.
+- `ro.board.platform` reports `rabbit` (a Jide marketing name), not the SoC. The SoC check now also accepts `Hardware: sun50iw1p1` from `/proc/cpuinfo`.
+- To skip the LBA0 backup set `NO_BACKUP_ACK=YES-WRITE-UMS-NO-BACKUP`; a write still requires `ACK=WRITE-REMIX-MINI-UMS` (or the interactive prompt).
+
 </details>
 
 ## Boot into UMS

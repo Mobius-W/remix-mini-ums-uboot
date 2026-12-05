@@ -68,6 +68,12 @@ bash tools/write_ums_android.sh /path/to/uboot-ums-toc0.bin
 
 仅在脚本输出 sector16 回读 PASS 后继续。
 
+**已知坑（2026-12-05 实测）**
+
+- Android 5.1 的 `adbd` 本身就以 root 运行。此时 `adb shell su -c ...` 会掉进交互式 su 提示符并**永久挂起**（实测卡 30 分钟无输出）。脚本现在先探测一次 `adb shell id`，是 `uid=0` 就走直连路径，否则才用 `su -c`。
+- `ro.board.platform` 在这台机器上是 `rabbit`（Jide 的营销名），不是 SoC。脚本的 SoC 校验改为同时看 `/proc/cpuinfo` 的 `Hardware: sun50iw1p1`。
+- 不需要 LBA0 备份时，设置 `NO_BACKUP_ACK=YES-WRITE-UMS-NO-BACKUP`；仍然需要 `ACK=WRITE-REMIX-MINI-UMS`（或交互输入）才会写盘。
+
 </details>
 
 ## 冷启进入 UMS
