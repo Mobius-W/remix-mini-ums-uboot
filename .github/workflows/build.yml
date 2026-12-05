@@ -78,11 +78,11 @@ jobs:
           echo "Using config target: $CONFIG_NAME"
           make -s "$CONFIG_NAME"
           
-          grep -qx 'CONFIG_BOOTCOMMAND="ums 0 mmc 1"' .config
+          grep -qx 'CONFIG_BOOTCOMMAND="ums 0 mmc 2"' .config
           make -s -j"$(nproc)" BL31="$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin"
           test "$(xxd -p -l 8 u-boot-sunxi-with-spl.bin)" = "544f43302e474c48"
           UBOOT_STRINGS=$(strings u-boot.bin)
-          grep -q 'bootcmd=ums 0 mmc 1' <<< "$UBOOT_STRINGS"
+          grep -q 'bootcmd=ums 0 mmc 2' <<< "$UBOOT_STRINGS"
           grep -q 'Remix mini' <<< "$UBOOT_STRINGS"
           
           cp u-boot-sunxi-with-spl.bin "$GITHUB_WORKSPACE/${OUTPUT_PREFIX}-toc0.bin"
