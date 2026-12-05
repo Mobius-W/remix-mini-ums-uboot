@@ -1,37 +1,102 @@
+diff --git a/plat/allwinner/common/include/sunxi_private.h b/plat/allwinner/common/include/sunxi_private.h
+index b9ca3f6..841ece4 100644
+--- a/plat/allwinner/common/include/sunxi_private.h
++++ b/plat/allwinner/common/include/sunxi_private.h
+@@ -44,6 +44,7 @@ int sunxi_validate_ns_entrypoint(uintptr_t ns_entrypoint);
+ 
+ int sunxi_pmic_setup(uint16_t socid, const void *fdt);
+ void sunxi_security_setup(void);
++extern int sunxi_dma_sec_broken;
+ 
+ uint16_t sunxi_read_soc_id(void);
+ void sunxi_set_gpio_out(char port, int pin, bool level_high);
+diff --git a/plat/allwinner/common/sunxi_native_pm.c b/plat/allwinner/common/sunxi_native_pm.c
+index 28abd3c..26eb6ee 100644
+--- a/plat/allwinner/common/sunxi_native_pm.c
++++ b/plat/allwinner/common/sunxi_native_pm.c
+@@ -20,6 +20,17 @@
+ 
+ static int sunxi_pwr_domain_on(u_register_t mpidr)
+ {
++	/*
++	 * Diagnostic marker: with no UART console, a failed DMA security fix
++	 * is reported by keeping the secondary CPUs offline (3 CPUs instead
++	 * of 4) instead of silently looking like a healthy boot.
++	 */
++	if (sunxi_dma_sec_broken != 0) {
++		ERROR("DMA still secure, keeping CPU 0x%lx offline\n",
++		      (unsigned long)mpidr);
++		return PSCI_E_DENIED;
++	}
++
+ 	sunxi_cpu_on(mpidr);
+ 
+ 	return PSCI_E_SUCCESS;
 diff --git a/plat/allwinner/common/sunxi_security.c b/plat/allwinner/common/sunxi_security.c
-index 98b91c3..6892583 100644
+index 98b91c3..32f9b25 100644
 --- a/plat/allwinner/common/sunxi_security.c
 +++ b/plat/allwinner/common/sunxi_security.c
-@@ -22,6 +22,7 @@
+@@ -6,6 +6,7 @@
+ 
+ #include <common/debug.h>
+ #include <lib/mmio.h>
++#include <lib/utils_def.h>
+ 
+ #include <sunxi_ccu.h>
+ #include <sunxi_mmap.h>
+@@ -14,6 +15,14 @@
+ 
+ #define DMA_SEC_REG		0x20
+ 
++/*
++ * Set when DMA_SEC_REG could not be cleared. There is no UART console on the
++ * Remix Mini, so sunxi_pwr_domain_on() refuses to start secondary CPUs when
++ * this is set: a failed fix then shows up from Linux as three CPUs instead of
++ * four, which is visible without any serial console.
++ */
++int sunxi_dma_sec_broken;
++
+ /*
+  * Setup the peripherals to be accessible by non-secure world.
+  * This will not work for the Secure Peripherals Controller (SPC) unless
+@@ -22,6 +31,7 @@
   */
  void sunxi_security_setup(void)
  {
-+	uint32_t val;
++	uint32_t gate, rst, val;
  	int i;
  
  	INFO("Configuring SPC Controller\n");
-@@ -35,6 +36,30 @@ void sunxi_security_setup(void)
+@@ -35,6 +45,39 @@ void sunxi_security_setup(void)
  	/* Set R_PRCM bus clocks to non-secure */
  	mmio_write_32(SUNXI_R_PRCM_SEC_SWITCH_REG, 0x1);
  
 -	/* Set all DMA channels (16 max.) to non-secure */
 -	mmio_write_32(SUNXI_DMA_BASE + DMA_SEC_REG, 0xffff);
++#ifdef SUNXI_CCU_AHB1_GATE0_REG
 +	/*
-+	 * Release the DMA channels to the non-secure world.
++	 * Clock the DMA block and take it out of reset before touching its
++	 * register file. The vendor BSP does exactly this, in this order:
++	 * clk_prepare_enable() on the AHB clock, then the security write
++	 * (drivers/dma/sunxi-dma.c in JideTechnology/remixos-kernel, jide_rm1).
++	 */
++	gate = mmio_read_32(SUNXI_CCU_AHB1_GATE0_REG);
++	mmio_write_32(SUNXI_CCU_AHB1_GATE0_REG,
++		      gate | BIT_32(SUNXI_CCU_AHB1_DMA_GATE_BIT));
++	rst = mmio_read_32(SUNXI_CCU_AHB1_RST0_REG);
++	mmio_write_32(SUNXI_CCU_AHB1_RST0_REG,
++		      rst & ~BIT_32(SUNXI_CCU_AHB1_DMA_RST_BIT));
++#endif
++
++	/*
++	 * Release every DMA channel to the non-secure world.
 +	 *
-+	 * Zero is what actually does it on the A64/H64, not 0xffff. The
-+	 * register comes out of reset as 0x000000ff, and with that value --
-+	 * as well as with 0xffff -- every non-secure write to the channel
-+	 * registers (0x1c02000, 0x1c02108, ...) is silently discarded:
-+	 * sun6i-dma then fails each transfer with -EIO, no DMA interrupt
-+	 * ever fires, and both the analog codec and HDMI stay silent.
-+	 *
-+	 * Verified on the Remix Mini (H64) on 12-04 and again on 12-05 by
-+	 * comparing FEL sessions: 0xff -> write dropped, 0x00 -> accepted
-+	 * (readback of the magic 0x00030003 in DMA+0x00). The vendor BSP has
-+	 * to reach this register through an SMC too (sunxi_smc_writel in
-+	 * drivers/dma/sunxi-dma.c, jide_rm1), so BL31 is the only place where
-+	 * it can be done for a mainline kernel.
++	 * Zero is the value that does it: the register comes out of reset as
++	 * 0x000000ff (the board has the security fuses burnt, so the DMA port
++	 * filter is active from power-on) and with that value -- as well as
++	 * with 0xffff -- every non-secure write to the channel registers is
++	 * dropped, sun6i-dma fails each transfer with -EIO and both the analog
++	 * codec and HDMI stay silent.
 +	 */
 +	mmio_write_32(SUNXI_DMA_BASE + DMA_SEC_REG, 0x00000000);
 +
@@ -39,7 +104,26 @@ index 98b91c3..6892583 100644
 +	if (val != 0U) {
 +		ERROR("DMA_SEC_REG did not stick: read 0x%02x (want 0x00)\n",
 +		      val);
++		sunxi_dma_sec_broken = 1;
 +	} else {
 +		INFO("DMA channels released to non-secure world\n");
 +	}
  }
+diff --git a/plat/allwinner/sun50i_a64/include/sunxi_ccu.h b/plat/allwinner/sun50i_a64/include/sunxi_ccu.h
+index 2a24886..7847dfe 100644
+--- a/plat/allwinner/sun50i_a64/include/sunxi_ccu.h
++++ b/plat/allwinner/sun50i_a64/include/sunxi_ccu.h
+@@ -11,4 +11,13 @@
+ 
+ #define SUNXI_R_PRCM_SEC_SWITCH_REG	(SUNXI_R_PRCM_BASE + 0x01d0)
+ 
++/*
++ * AHB1 bus gate / reset registers. Needed before touching any peripheral
++ * that U-Boot's SPL left clock-gated (see sunxi_security.c).
++ */
++#define SUNXI_CCU_AHB1_GATE0_REG	(SUNXI_CCU_BASE + 0x0060)
++#define SUNXI_CCU_AHB1_RST0_REG		(SUNXI_CCU_BASE + 0x02c0)
++#define SUNXI_CCU_AHB1_DMA_GATE_BIT	6
++#define SUNXI_CCU_AHB1_DMA_RST_BIT	6
++
+ #endif /* SUNXI_CCU_H */
