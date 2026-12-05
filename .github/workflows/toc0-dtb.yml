@@ -68,6 +68,8 @@ jobs:
           git -C work/tfa apply "$GITHUB_WORKSPACE/configs/atf-dma-clock-gate.patch"
           grep -q 'mmio_write_32(SUNXI_DMA_BASE + DMA_SEC_REG, 0x0000ffff);' work/tfa/plat/allwinner/common/sunxi_security.c \
             || { echo "::error::DMA_SEC_REG write lost (must be 0x0000ffff)"; exit 1; }
+          grep -q 'DIAG_ADDR' work/tfa/plat/allwinner/common/sunxi_security.c \
+            || { echo "::error::DRAM telemetry lost"; exit 1; }
           grep -q 'SUNXI_CCU_AHB1_DMA_GATE_BIT' work/tfa/plat/allwinner/common/sunxi_security.c \
             || { echo "::error::DMA clock-gate opening lost"; exit 1; }
           echo "  OK   ATF DMA fix applied (gate bit6, reset bit6, SEC=0x0000ffff)"

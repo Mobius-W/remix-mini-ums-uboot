@@ -33,7 +33,7 @@ index 28abd3c..26eb6ee 100644
  
  	return PSCI_E_SUCCESS;
 diff --git a/plat/allwinner/common/sunxi_security.c b/plat/allwinner/common/sunxi_security.c
-index 98b91c3..0595c25 100644
+index 98b91c3..524a6d0 100644
 --- a/plat/allwinner/common/sunxi_security.c
 +++ b/plat/allwinner/common/sunxi_security.c
 @@ -6,6 +6,7 @@
@@ -44,10 +44,12 @@ index 98b91c3..0595c25 100644
  
  #include <sunxi_ccu.h>
  #include <sunxi_mmap.h>
-@@ -14,6 +15,14 @@
+@@ -13,6 +14,15 @@
+ #include <sunxi_spc.h>
  
  #define DMA_SEC_REG		0x20
- 
++#define DIAG_ADDR		0x4f000000UL
++
 +/*
 + * Set when DMA_SEC_REG could not be cleared. There is no UART console on the
 + * Remix Mini, so sunxi_pwr_domain_on() refuses to start secondary CPUs when
@@ -55,24 +57,25 @@ index 98b91c3..0595c25 100644
 + * four, which is visible without any serial console.
 + */
 +int sunxi_dma_sec_broken;
-+
+ 
  /*
   * Setup the peripherals to be accessible by non-secure world.
-  * This will not work for the Secure Peripherals Controller (SPC) unless
-@@ -22,6 +31,7 @@
+@@ -22,6 +32,7 @@
   */
  void sunxi_security_setup(void)
  {
-+	uint32_t gate, rst, val;
++	uint32_t gate, rst, val, before;
  	int i;
  
  	INFO("Configuring SPC Controller\n");
-@@ -35,6 +45,37 @@ void sunxi_security_setup(void)
+@@ -35,6 +46,48 @@ void sunxi_security_setup(void)
  	/* Set R_PRCM bus clocks to non-secure */
  	mmio_write_32(SUNXI_R_PRCM_SEC_SWITCH_REG, 0x1);
  
 -	/* Set all DMA channels (16 max.) to non-secure */
 -	mmio_write_32(SUNXI_DMA_BASE + DMA_SEC_REG, 0xffff);
++	before = mmio_read_32(SUNXI_DMA_BASE + DMA_SEC_REG);
++
 +#ifdef SUNXI_CCU_AHB1_GATE0_REG
 +	/*
 +	 * Clock the DMA block and take it out of reset before touching its
@@ -89,22 +92,31 @@ index 98b91c3..0595c25 100644
 +#endif
 +
 +	/*
++	 * Telemetry: there is no UART on this board, so the interesting values
++	 * of this boot are parked in DRAM and read back from Linux with
++	 * /dev/mem. 0x4f000000 is only read once, right after boot.
++	 */
++	mmio_write_32(DIAG_ADDR + 0x00, 0x5ec0de01);
++	mmio_write_32(DIAG_ADDR + 0x04, gate);
++	mmio_write_32(DIAG_ADDR + 0x08, rst);
++	mmio_write_32(DIAG_ADDR + 0x0c, before);
++	mmio_write_32(DIAG_ADDR + 0x10, mmio_read_32(SUNXI_CCU_AHB1_GATE0_REG));
++	mmio_write_32(DIAG_ADDR + 0x14, mmio_read_32(SUNXI_CCU_AHB1_RST0_REG));
++
++	/*
 +	 * Mark every DMA channel non-secure, as the vendor BSP does
 +	 * (sunxi_smc_writel(0xff, pbase + DMA_SECU) after clk_prepare_enable).
-+	 * A set bit means NON-secure on this register; writing 0 locks all
-+	 * eight channels (measured: reads still work, writes to 0x1c02000 and
-+	 * the channel registers are silently dropped and sun6i-dma returns
-+	 * -EIO on every transfer).
 +	 */
 +	mmio_write_32(SUNXI_DMA_BASE + DMA_SEC_REG, 0x0000ffff);
 +
-+	val = mmio_read_32(SUNXI_DMA_BASE + DMA_SEC_REG) & 0xffU;
-+	if (val != 0xffU) {
-+		ERROR("DMA_SEC_REG did not stick: read 0x%02x (want 0xff)\n",
-+		      val);
++	val = mmio_read_32(SUNXI_DMA_BASE + DMA_SEC_REG);
++	mmio_write_32(DIAG_ADDR + 0x18, val);
++
++	if (val == before) {
++		ERROR("DMA_SEC_REG unchanged (0x%08x): write dropped\n", val);
 +		sunxi_dma_sec_broken = 1;
 +	} else {
-+		INFO("DMA channels released to non-secure world\n");
++		INFO("DMA_SEC_REG 0x%08x -> 0x%08x\n", before, val);
 +	}
  }
 diff --git a/plat/allwinner/sun50i_a64/include/sunxi_ccu.h b/plat/allwinner/sun50i_a64/include/sunxi_ccu.h
