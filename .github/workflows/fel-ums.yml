@@ -59,7 +59,7 @@ jobs:
           make -s remix-mini-fel-ums_defconfig
           
           # Verify config has UMS bootcmd
-          grep -qx 'CONFIG_BOOTCOMMAND="ums 0 mmc 1"' .config
+          grep -qx 'CONFIG_BOOTCOMMAND="ums 0 mmc 2"' .config
           
           # Build SPL+U-Boot with TOC0 header
           make -s -j"$(nproc)" BL31="$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin"
@@ -72,7 +72,7 @@ jobs:
           
           # Verify UMS command in binary
           UBOOT_STRINGS=$(strings u-boot.bin)
-          grep -q 'bootcmd=ums 0 mmc 1' <<< "$UBOOT_STRINGS" || {
+          grep -q 'bootcmd=ums 0 mmc 2' <<< "$UBOOT_STRINGS" || {
             echo "::error::UMS bootcmd missing from U-Boot binary"
             exit 1
           }
