@@ -1,5 +1,5 @@
 diff --git a/plat/allwinner/common/sunxi_security.c b/plat/allwinner/common/sunxi_security.c
-index 98b91c3..1486cb9 100644
+index 98b91c3..1db9673 100644
 --- a/plat/allwinner/common/sunxi_security.c
 +++ b/plat/allwinner/common/sunxi_security.c
 @@ -6,6 +6,7 @@
@@ -24,21 +24,16 @@ index 98b91c3..1486cb9 100644
  	/* Set R_PRCM bus clocks to non-secure */
  	mmio_write_32(SUNXI_R_PRCM_SEC_SWITCH_REG, 0x1);
  
+-	/* Set all DMA channels (16 max.) to non-secure */
+-	mmio_write_32(SUNXI_DMA_BASE + DMA_SEC_REG, 0xffff);
 +#ifdef SUNXI_CCU_AHB1_GATE0_REG
 +	/*
-+	 * The DMA controller sits on AHB1, and U-Boot's SPL only opens the
-+	 * gates it needs (MMC, UART, ...). While the AHB1 gate for the DMA
-+	 * block is closed, writes to its register file are silently dropped,
-+	 * including the secure/non-secure attribution register.
-+	 *
-+	 * The A64 vendor BSP does exactly this ordering: it calls
-+	 * clk_prepare_enable() on the DMA AHB clock and only then writes
-+	 * DMA_SECU via SMC (see drivers/dma/sunxi-dma.c in
-+	 * JideTechnology/remixos-kernel, jide_rm1). Android has working
-+	 * audio on this SoC, mainline does not -- and mainline is the one
-+	 * that writes DMA_SEC_REG without ever clocking the block.
-+	 *
-+	 * Open the gate and release the reset first, then verify.
++	 * The DMA controller sits on AHB1. U-Boot's SPL only opens the gates
++	 * it needs (MMC, UART, ...), so clock the DMA block and release it
++	 * from reset before touching its register file. The A64 vendor BSP
++	 * does the same ordering: clk_prepare_enable() on the AHB clock, then
++	 * the security write (see drivers/dma/sunxi-dma.c in
++	 * JideTechnology/remixos-kernel, jide_rm1).
 +	 */
 +	val = mmio_read_32(SUNXI_CCU_AHB1_GATE0_REG);
 +	mmio_write_32(SUNXI_CCU_AHB1_GATE0_REG,
@@ -48,25 +43,32 @@ index 98b91c3..1486cb9 100644
 +		      val & ~BIT_32(SUNXI_CCU_AHB1_DMA_RST_BIT));
 +#endif
 +
- 	/* Set all DMA channels (16 max.) to non-secure */
- 	mmio_write_32(SUNXI_DMA_BASE + DMA_SEC_REG, 0xffff);
++	/*
++	 * Release every DMA channel to the non-secure world.
++	 *
++	 * Zero is the value that actually does it on the A64/H64. The
++	 * register comes out of reset as 0x000000ff and the non-secure world
++	 * stays locked out of the channels: writes to 0x1c02000/0x1c02108
++	 * are silently dropped, sun6i-dma then returns -EIO on every
++	 * transfer and both the analog codec and HDMI stay silent. Writing
++	 * 0xffff (the upstream value) does not change that; writing 0 from
++	 * EL3 does -- verified on the Remix Mini (H64) with a readback of
++	 * 0x00030003 into DMA+0x00.
++	 */
++	mmio_write_32(SUNXI_DMA_BASE + DMA_SEC_REG, 0x00000000);
 +
 +#ifdef SUNXI_CCU_AHB1_GATE0_REG
-+	/*
-+	 * Only the low 8 bits are implemented on the 8-channel controllers,
-+	 * so read back the mask rather than the full value.
-+	 */
 +	val = mmio_read_32(SUNXI_DMA_BASE + DMA_SEC_REG) & 0xffU;
-+	if (val != 0xffU) {
-+		ERROR("DMA_SEC_REG did not stick: read 0x%02x (want 0xff)\n",
++	if (val != 0U) {
++		ERROR("DMA_SEC_REG did not stick: read 0x%02x (want 0x00)\n",
 +		      val);
 +	} else {
-+		INFO("DMA channels set to non-secure\n");
++		INFO("DMA channels released to non-secure world\n");
 +	}
 +#endif
  }
 diff --git a/plat/allwinner/sun50i_a64/include/sunxi_ccu.h b/plat/allwinner/sun50i_a64/include/sunxi_ccu.h
-index 2a24886..7d0919c 100644
+index 2a24886..7847dfe 100644
 --- a/plat/allwinner/sun50i_a64/include/sunxi_ccu.h
 +++ b/plat/allwinner/sun50i_a64/include/sunxi_ccu.h
 @@ -11,4 +11,13 @@
@@ -79,7 +81,7 @@ index 2a24886..7d0919c 100644
 + */
 +#define SUNXI_CCU_AHB1_GATE0_REG	(SUNXI_CCU_BASE + 0x0060)
 +#define SUNXI_CCU_AHB1_RST0_REG		(SUNXI_CCU_BASE + 0x02c0)
-+#define SUNXI_CCU_AHB1_DMA_GATE_BIT	30
-+#define SUNXI_CCU_AHB1_DMA_RST_BIT	7
++#define SUNXI_CCU_AHB1_DMA_GATE_BIT	6
++#define SUNXI_CCU_AHB1_DMA_RST_BIT	6
 +
  #endif /* SUNXI_CCU_H */

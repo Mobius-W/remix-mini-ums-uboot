@@ -45,33 +45,36 @@ jobs:
 
       # Remix mini (H64) audio fix.
       #
-      # TF-A's sunxi_security_setup() writes DMA_SEC_REG while the DMA block is
-      # still clock-gated: U-Boot's SPL only opens the gates it needs (MMC,
-      # UART, ...), and BL31 runs right after it. Writes to an unclocked
-      # peripheral are dropped, so the register keeps its reset value and all
-      # eight DMA channels stay secure. Linux then runs non-secure, every
-      # channel register write (LLI address, enable, config) is discarded, no
-      # DMA interrupt ever fires, and ALSA returns -EIO -- on the analog codec
-      # and on the HDMI path alike, since both are served by this controller.
+      # sunxi_security_setup() runs before the non-secure world and is the only
+      # place where the DMA channel attribution can be changed -- the vendor BSP
+      # also has to do it through an SMC (sunxi_smc_writel), a plain writel from
+      # Linux is dropped.
       #
-      # Evidence for the value: the A64 vendor BSP (JideTechnology/
-      # remixos-kernel, jide_rm1, drivers/dma/sunxi-dma.c) calls
-      # clk_prepare_enable() and only then writes DMA_SECU = 0xff, i.e. a set
-      # bit means NON-secure. Android has working audio on this exact SoC, so
-      # 0xff is the value to keep; 0 (as tried on 12-04) locks every channel.
+      # The register comes out of reset as 0x000000ff. That value is NOT a
+      # release: with it in place every write to 0x1c02000 / 0x1c02108 from
+      # Linux is silently discarded, sun6i-dma returns -EIO on every transfer,
+      # no DMA interrupt fires and both the analog codec and HDMI stay silent.
+      # Writing 0xffff (the upstream value) does not help either. Writing 0 from
+      # EL3 does -- verified on the board twice on 12-04 (readback of the magic
+      # 0x00030003 into DMA+0x00) and re-checked on 12-05 against an unlocked
+      # FEL session (0xff -> dropped, 0x00 -> accepted).
       #
-      # The patch opens the AHB1 gate (bit 30, CLK_BUS_DMA) and deasserts the
-      # AHB1 reset (bit 7, RST_BUS_DMA) before the write, then reads the
+      # The patch also clocks the DMA block first (AHB1 gate bit 6, CLK_BUS_DMA)
+      # and deasserts its reset (AHB1 reset0 bit 6, RST_BUS_DMA), matching the
+      # vendor's clk_prepare_enable() -> security write ordering, then reads the
       # register back and reports it via ERROR() if it did not stick.
-      - name: Apply TF-A DMA clock-gate fix (A64/H64 audio)
+      - name: Apply TF-A DMA security fix (A64/H64 audio)
         run: |
           set -euo pipefail
           git -C work/tfa apply "$GITHUB_WORKSPACE/configs/atf-dma-clock-gate.patch"
           grep -q 'SUNXI_CCU_AHB1_DMA_GATE_BIT' work/tfa/plat/allwinner/common/sunxi_security.c \
-            || { echo "::error::ATF DMA clock-gate fix not applied"; exit 1; }
-          grep -q 'mmio_write_32(SUNXI_DMA_BASE + DMA_SEC_REG, 0xffff);' work/tfa/plat/allwinner/common/sunxi_security.c \
-            || { echo "::error::DMA_SEC_REG write lost (must stay 0xffff on A64)"; exit 1; }
-          echo "  OK   ATF DMA clock-gate fix applied (gate bit30, reset bit7, SEC=0xffff)"
+            || { echo "::error::ATF DMA gate fix not applied"; exit 1; }
+          grep -q 'mmio_write_32(SUNXI_DMA_BASE + DMA_SEC_REG, 0x00000000);' work/tfa/plat/allwinner/common/sunxi_security.c \
+            || { echo "::error::DMA_SEC_REG write lost (must be 0x00000000)"; exit 1; }
+          if grep -q 'DMA_SEC_REG, 0xffff' work/tfa/plat/allwinner/common/sunxi_security.c; then
+            echo "::error::upstream 0xffff write still present"; exit 1
+          fi
+          echo "  OK   ATF DMA fix applied (gate bit6, reset bit6, SEC=0x00000000)"
 
       - name: Build BL31 for sun50i_a64
         run: |
