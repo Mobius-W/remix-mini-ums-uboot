@@ -1,63 +1,40 @@
 diff --git a/plat/allwinner/common/sunxi_security.c b/plat/allwinner/common/sunxi_security.c
-index 98b91c3..1db9673 100644
+index 98b91c3..6892583 100644
 --- a/plat/allwinner/common/sunxi_security.c
 +++ b/plat/allwinner/common/sunxi_security.c
-@@ -6,6 +6,7 @@
- 
- #include <common/debug.h>
- #include <lib/mmio.h>
-+#include <lib/utils_def.h>
- 
- #include <sunxi_ccu.h>
- #include <sunxi_mmap.h>
-@@ -22,6 +23,9 @@
+@@ -22,6 +22,7 @@
   */
  void sunxi_security_setup(void)
  {
-+#ifdef SUNXI_CCU_AHB1_GATE0_REG
 +	uint32_t val;
-+#endif
  	int i;
  
  	INFO("Configuring SPC Controller\n");
-@@ -35,6 +39,44 @@ void sunxi_security_setup(void)
+@@ -35,6 +36,30 @@ void sunxi_security_setup(void)
  	/* Set R_PRCM bus clocks to non-secure */
  	mmio_write_32(SUNXI_R_PRCM_SEC_SWITCH_REG, 0x1);
  
 -	/* Set all DMA channels (16 max.) to non-secure */
 -	mmio_write_32(SUNXI_DMA_BASE + DMA_SEC_REG, 0xffff);
-+#ifdef SUNXI_CCU_AHB1_GATE0_REG
 +	/*
-+	 * The DMA controller sits on AHB1. U-Boot's SPL only opens the gates
-+	 * it needs (MMC, UART, ...), so clock the DMA block and release it
-+	 * from reset before touching its register file. The A64 vendor BSP
-+	 * does the same ordering: clk_prepare_enable() on the AHB clock, then
-+	 * the security write (see drivers/dma/sunxi-dma.c in
-+	 * JideTechnology/remixos-kernel, jide_rm1).
-+	 */
-+	val = mmio_read_32(SUNXI_CCU_AHB1_GATE0_REG);
-+	mmio_write_32(SUNXI_CCU_AHB1_GATE0_REG,
-+		      val | BIT_32(SUNXI_CCU_AHB1_DMA_GATE_BIT));
-+	val = mmio_read_32(SUNXI_CCU_AHB1_RST0_REG);
-+	mmio_write_32(SUNXI_CCU_AHB1_RST0_REG,
-+		      val & ~BIT_32(SUNXI_CCU_AHB1_DMA_RST_BIT));
-+#endif
-+
-+	/*
-+	 * Release every DMA channel to the non-secure world.
++	 * Release the DMA channels to the non-secure world.
 +	 *
-+	 * Zero is the value that actually does it on the A64/H64. The
-+	 * register comes out of reset as 0x000000ff and the non-secure world
-+	 * stays locked out of the channels: writes to 0x1c02000/0x1c02108
-+	 * are silently dropped, sun6i-dma then returns -EIO on every
-+	 * transfer and both the analog codec and HDMI stay silent. Writing
-+	 * 0xffff (the upstream value) does not change that; writing 0 from
-+	 * EL3 does -- verified on the Remix Mini (H64) with a readback of
-+	 * 0x00030003 into DMA+0x00.
++	 * Zero is what actually does it on the A64/H64, not 0xffff. The
++	 * register comes out of reset as 0x000000ff, and with that value --
++	 * as well as with 0xffff -- every non-secure write to the channel
++	 * registers (0x1c02000, 0x1c02108, ...) is silently discarded:
++	 * sun6i-dma then fails each transfer with -EIO, no DMA interrupt
++	 * ever fires, and both the analog codec and HDMI stay silent.
++	 *
++	 * Verified on the Remix Mini (H64) on 12-04 and again on 12-05 by
++	 * comparing FEL sessions: 0xff -> write dropped, 0x00 -> accepted
++	 * (readback of the magic 0x00030003 in DMA+0x00). The vendor BSP has
++	 * to reach this register through an SMC too (sunxi_smc_writel in
++	 * drivers/dma/sunxi-dma.c, jide_rm1), so BL31 is the only place where
++	 * it can be done for a mainline kernel.
 +	 */
 +	mmio_write_32(SUNXI_DMA_BASE + DMA_SEC_REG, 0x00000000);
 +
-+#ifdef SUNXI_CCU_AHB1_GATE0_REG
 +	val = mmio_read_32(SUNXI_DMA_BASE + DMA_SEC_REG) & 0xffU;
 +	if (val != 0U) {
 +		ERROR("DMA_SEC_REG did not stick: read 0x%02x (want 0x00)\n",
@@ -65,23 +42,4 @@ index 98b91c3..1db9673 100644
 +	} else {
 +		INFO("DMA channels released to non-secure world\n");
 +	}
-+#endif
  }
-diff --git a/plat/allwinner/sun50i_a64/include/sunxi_ccu.h b/plat/allwinner/sun50i_a64/include/sunxi_ccu.h
-index 2a24886..7847dfe 100644
---- a/plat/allwinner/sun50i_a64/include/sunxi_ccu.h
-+++ b/plat/allwinner/sun50i_a64/include/sunxi_ccu.h
-@@ -11,4 +11,13 @@
- 
- #define SUNXI_R_PRCM_SEC_SWITCH_REG	(SUNXI_R_PRCM_BASE + 0x01d0)
- 
-+/*
-+ * AHB1 bus gate / reset registers. Needed before touching any peripheral
-+ * that U-Boot's SPL left clock-gated (see sunxi_security.c).
-+ */
-+#define SUNXI_CCU_AHB1_GATE0_REG	(SUNXI_CCU_BASE + 0x0060)
-+#define SUNXI_CCU_AHB1_RST0_REG		(SUNXI_CCU_BASE + 0x02c0)
-+#define SUNXI_CCU_AHB1_DMA_GATE_BIT	6
-+#define SUNXI_CCU_AHB1_DMA_RST_BIT	6
-+
- #endif /* SUNXI_CCU_H */
