@@ -114,8 +114,12 @@ jobs:
           esac
           cp u-boot-sunxi-with-spl.bin "$GITHUB_WORKSPACE/uboot-toc0-dtb.bin"
           cp u-boot.bin "$GITHUB_WORKSPACE/uboot-toc0-dtb-proper.bin"
+          # Ship BL31 separately so the fix can be verified over FEL (SPL +
+          # U-Boot + BL31 loaded into DRAM) before touching the eMMC boot area.
+          cp "$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin" \
+             "$GITHUB_WORKSPACE/bl31-a64-audio.bin"
           cd "$GITHUB_WORKSPACE"
-          sha256sum uboot-toc0-dtb.bin uboot-toc0-dtb-proper.bin > SHA256SUMS
+          sha256sum uboot-toc0-dtb.bin uboot-toc0-dtb-proper.bin bl31-a64-audio.bin > SHA256SUMS
           stat -c%s uboot-toc0-dtb.bin
 
       - name: Upload artifacts
@@ -125,5 +129,6 @@ jobs:
           path: |
             uboot-toc0-dtb.bin
             uboot-toc0-dtb-proper.bin
+            bl31-a64-audio.bin
             SHA256SUMS
           if-no-files-found: error
