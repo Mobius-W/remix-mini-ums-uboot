@@ -1,0 +1,130 @@
+name: Build Remix mini FEL-to-UMS SPL
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (optional, defaults to fel-ums-latest)"
+        required: false
+        default: "fel-ums-latest"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cross toolchain and build deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            git make gcc gcc-aarch64-linux-gnu bison flex bc \
+            libssl-dev libgnutls28-dev device-tree-compiler \
+            python3-dev python3-setuptools python3-pyelftools swig openssl
+
+      - name: Fetch pinned TF-A and U-Boot
+        run: |
+          mkdir -p work
+          git init -q work/tfa
+          git -C work/tfa remote add origin https://github.com/ARM-software/arm-trusted-firmware.git
+          git -C work/tfa fetch -q --depth=1 origin 510355478850fb9bb4b064554d3dc2416b8b4b96
+          git -C work/tfa checkout -q FETCH_HEAD
+          git init -q work/u-boot
+          git -C work/u-boot remote add origin https://github.com/u-boot/u-boot.git
+          git -C work/u-boot fetch -q --depth=1 origin 10adf52ed29d31c72fa06c1d9ee311d47c537215
+          git -C work/u-boot checkout -q FETCH_HEAD
+          mkdir -p work/u-boot/arch/arm/dts
+          cp dts/sun50i-h64-remix-mini.dts work/u-boot/arch/arm/dts/
+
+      - name: Build BL31
+        run: |
+          make -C work/tfa -s -j"$(nproc)" PLAT=sun50i_a64 bl31
+          ls -l work/tfa/build/sun50i_a64/release/bl31.bin
+
+      - name: Build FEL-to-UMS SPL with TOC0 wrapper
+        run: |
+          set -euo pipefail
+          cp configs-fel/remix-mini-fel-ums_defconfig work/u-boot/configs/
+          
+          cd work/u-boot
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          
+          # Generate key for TOC0 wrapping (not device ROTPK, just local signing)
+          openssl genrsa -out root_key.pem 2048 2>/dev/null
+          
+          make -s remix-mini-fel-ums_defconfig
+          
+          # Verify config has UMS bootcmd
+          grep -qx 'CONFIG_BOOTCOMMAND="ums 0 mmc 1"' .config
+          
+          # Build SPL+U-Boot with TOC0 header
+          make -s -j"$(nproc)" BL31="$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin"
+          
+          # Verify TOC0 magic header
+          xxd -p -l 8 u-boot-sunxi-with-spl.bin | grep -q "^544f43302e474c48" || {
+            echo "::error::Missing TOC0.GLH header"
+            exit 1
+          }
+          
+          # Verify UMS command in binary
+          UBOOT_STRINGS=$(strings u-boot.bin)
+          grep -q 'bootcmd=ums 0 mmc 1' <<< "$UBOOT_STRINGS" || {
+            echo "::error::UMS bootcmd missing from U-Boot binary"
+            exit 1
+          }
+          
+          # Copy final artifacts
+          cp u-boot-sunxi-with-spl.bin "$GITHUB_WORKSPACE/remix-mini-fel-ums.bin"
+          cp u-boot.bin "$GITHUB_WORKSPACE/remix-mini-fel-ums-proper.bin"
+          
+          cd "$GITHUB_WORKSPACE"
+          sha256sum remix-mini-fel-ums.bin remix-mini-fel-ums-proper.bin > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: remix-mini-fel-ums-${{ github.run_number }}
+          path: |
+            remix-mini-fel-ums.bin
+            remix-mini-fel-ums-proper.bin
+            SHA256SUMS
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.tag || 'fel-ums-latest' }}"
+          gh release delete "$TAG" --yes --cleanup-tag --repo Mobius-W/remix-mini-ums-uboot 2>/dev/null || true
+          
+          {
+            echo "# Remix mini FEL-to-UMS SPL"
+            echo
+            echo "Board: Remix mini (Allwinner H64)"
+            echo "Kernel: 6.18.64-current-sunxi64"
+            echo "Commit: ${{ github.sha }}"
+            echo
+            echo "**Usage:** Load via FEL for emergency UMS access without Android root"
+            echo
+            echo "## Installation"
+            echo
+            echo '```sh'
+            echo 'sunxi-fel uboot remix-mini-fel-ums.bin'
+            echo '# Wait for UMS disk to appear'
+            echo '```'
+            echo
+            echo "## SHA256:"
+            cat SHA256SUMS
+          } > /tmp/fel-release-notes.md
+          
+          gh release create "$TAG" ./*.bin ./SHA256SUMS \
+            --repo Mobius-W/remix-mini-ums-uboot \
+            --title "Remix mini FEL-to-UMS ($(date -u '+%Y-%m-%d %H:%M UTC'))" \
+            --notes-file /tmp/fel-release-notes.md

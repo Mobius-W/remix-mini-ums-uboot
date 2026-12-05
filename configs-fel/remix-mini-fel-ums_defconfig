@@ -1,0 +1,44 @@
+# Remix mini (Allwinner H64/A64) FEL-to-UMS Memory Loading SPL
+# Purpose: Load via sunxi-fel and auto-enter UMS mode for eMMC flashing
+# This is NOT for installation to eMMC - use uboot-ums-toc0.bin for that
+#
+# Key differences from standard UMS defconfig:
+# - Uses SPL_LOAD_IMAGE_METHOD("FEL", ...) to detect FEL boot
+# - Same TOC0 header requirement (BROM validation)
+# - Same UMS bootcmd to expose eMMC as USB disk
+# - No eGON signature needed (FEL bypasses BROM checks)
+
+CONFIG_ARM=y
+CONFIG_ARCH_SUNXI=y
+CONFIG_DEFAULT_DEVICE_TREE="sun50i-h64-remix-mini"
+CONFIG_SPL=y
+CONFIG_MACH_SUN50I=y
+CONFIG_DRAM_CLK=672
+CONFIG_DRAM_ZQ=4013533
+CONFIG_MMC_SUNXI_SLOT_EXTRA=2
+
+# TOC0 format required even for FEL loading (BROM checks magic)
+CONFIG_SPL_IMAGE_TYPE_SUNXI_TOC0=y
+# CONFIG_SYS_MALLOC_CLEAR_ON_INIT is not set
+
+CONFIG_SUPPORT_EMMC_BOOT=y
+CONFIG_CMD_POWEROFF=y
+
+# --- USB gadget stack (MUSB on usb@1c19000 = the FEL/OTG port) ---
+CONFIG_BLK=y
+CONFIG_USB_GADGET=y
+CONFIG_USB_GADGET_DOWNLOAD=y
+CONFIG_USB_MUSB_GADGET=y
+CONFIG_USB_MUSB_SUNXI=y
+CONFIG_USB_GADGET_DUALSPEED=y
+CONFIG_USB_FUNCTION_MASS_STORAGE=y
+CONFIG_CMD_USB_MASS_STORAGE=y
+
+# --- Auto-enter UMS on startup: expose eMMC as USB disk ---
+# MMC numbering: mmc@1c0f000: 0, mmc@1c10000: 2, mmc@1c11000: 1
+# eMMC is device 1, NOT 2
+CONFIG_BOOTCOMMAND="ums 0 mmc 1"
+
+# Keep host/ehci too (harmless, handy for keyboard during bring-up)
+CONFIG_USB_EHCI_HCD=y
+CONFIG_USB_OHCI_HCD=y
