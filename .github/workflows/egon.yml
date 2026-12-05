@@ -1,0 +1,118 @@
+name: Build eGON + UMS U-Boot (FEL sideload, no eMMC write)
+
+# FEL-native rescue loader. sunxi-fel's "uboot" command requires an
+# eGON.BT0 SPL header + main U-Boot in one file (u-boot-sunxi-with-spl.bin);
+# it loads both into DRAM and never touches eMMC. TOC0-wrapped images are
+# rejected by sunxi-fel ("SPL: eGON header is not found").
+#
+# This workflow deliberately keeps CONFIG_SPL_IMAGE_TYPE_SUNXI_TOC0 OFF.
+# Two bootcmd variants are built because the eMMC device number is
+# board-order dependent and historically both mmc 1 and mmc 2 have been
+# observed to expose the eMMC as a UMS disk. Pick the one that enumerates.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  egon:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq git make gcc gcc-aarch64-linux-gnu bison flex bc \
+            libssl-dev libgnutls28-dev device-tree-compiler python3-dev python3-setuptools \
+            python3-pyelftools swig openssl
+
+      - name: Fetch TF-A + U-Boot at pinned commits
+        run: |
+          mkdir -p work
+          git init -q work/tfa
+          git -C work/tfa remote add origin https://github.com/ARM-software/arm-trusted-firmware.git
+          git -C work/tfa fetch -q --depth=1 origin 510355478850fb9bb4b064554d3dc2416b8b4b96
+          git -C work/tfa checkout -q FETCH_HEAD
+          git init -q work/u-boot
+          git -C work/u-boot remote add origin https://github.com/u-boot/u-boot.git
+          git -C work/u-boot fetch -q --depth=1 origin 10adf52ed29d31c72fa06c1d9ee311d47c537215
+          git -C work/u-boot checkout -q FETCH_HEAD
+
+      - name: Build BL31
+        run: |
+          make -C work/tfa -s -j"$(nproc)" PLAT=sun50i_a64 bl31
+          ls -l work/tfa/build/sun50i_a64/release/bl31.bin
+
+      - name: Build eGON + UMS loader (mmc 1 and mmc 2 variants)
+        run: |
+          cd work/u-boot
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          BL31="$GITHUB_WORKSPACE/work/tfa/build/sun50i_a64/release/bl31.bin"
+          openssl genrsa -out root_key.pem 2048 2>/dev/null
+
+          # MUSB OTG must be a gadget for UMS; upstream -pc DTS ships host.
+          # Patch both DTS copies (dts/upstream + arch/arm/dts) so whichever
+          # the build picks ends up peripheral.
+          for dts in dts/upstream/src/arm64/allwinner/sun50i-h64-remix-mini-pc.dts \
+                     arch/arm/dts/sun50i-h64-remix-mini-pc.dts; do
+            [ -f "$dts" ] || continue
+            sed -i 's/dr_mode = "host"/dr_mode = "peripheral"/' "$dts"
+            grep -q 'dr_mode = "peripheral"' "$dts" \
+              || { echo "::error::dr_mode patch failed on $dts"; exit 1; }
+          done
+
+          cp "$GITHUB_WORKSPACE/configs/remix-mini-egon-ums_defconfig" configs/
+          for n in 1 2; do
+            sed "s/^CONFIG_BOOTCOMMAND=.*/CONFIG_BOOTCOMMAND=\"ums 0 mmc ${n}\"/" \
+              configs/remix-mini-egon-ums_defconfig \
+              > configs/remix-mini-egon-ums-mmc${n}_defconfig
+          done
+
+          for n in 1 2; do
+            make -s distclean
+            make -s "remix-mini-egon-ums-mmc${n}_defconfig"
+            echo "=== mmc${n}: relevant .config knobs ==="
+            grep -E '^CONFIG_(SPL_IMAGE_TYPE|BOOTCOMMAND|USB_MUSB_GADGET|USB_FUNCTION_MASS_STORAGE|CMD_USB_MASS_STORAGE)' .config
+            if grep -q '^CONFIG_SPL_IMAGE_TYPE_SUNXI_TOC0=y' .config; then
+              echo "::error::TOC0 is on - sunxi-fel cannot load this image"; exit 1
+            fi
+            make -s -j"$(nproc)" BL31="$BL31"
+
+            echo "=== mmc${n}: layout ==="
+            ls -l u-boot-sunxi-with-spl.bin u-boot.bin spl/sunxi-spl.bin 2>/dev/null || true
+            echo "  @0x0000:"; xxd -l 16 u-boot-sunxi-with-spl.bin
+            # offset+4 must be eGON.BT0 (offset 0 is the ARM branch instruction)
+            case "$(xxd -p -s 4 -l 8 u-boot-sunxi-with-spl.bin)" in
+              65474f4e2e425430*) echo "  OK   eGON.BT0 header @+4" ;;
+              *) echo "::error::eGON.BT0 header missing"; exit 1 ;;
+            esac
+            if [ "$(xxd -p -l 8 u-boot-sunxi-with-spl.bin)" = "544f43302e474c48" ]; then
+              echo "::error::image is TOC0.GLH, not eGON"; exit 1
+            fi
+            UBOOT_STRINGS=$(strings u-boot.bin)
+            grep -q "ums 0 mmc ${n}" <<< "$UBOOT_STRINGS" \
+              || { echo "::error::bootcmd 'ums 0 mmc ${n}' missing"; exit 1; }
+            grep -q 'usb_mass_storage' <<< "$UBOOT_STRINGS" \
+              || { echo "::error::UMS gadget symbol missing"; exit 1; }
+            grep -q 'Allwinner mUSB OTG (Peripheral)' <<< "$UBOOT_STRINGS" \
+              || { echo "::error::MUSB peripheral driver missing"; exit 1; }
+            echo "  OK   bootcmd=ums 0 mmc ${n}, UMS gadget + MUSB peripheral present"
+
+            cp u-boot-sunxi-with-spl.bin "$GITHUB_WORKSPACE/egon-ums-mmc${n}.bin"
+            cp u-boot.bin "$GITHUB_WORKSPACE/egon-ums-mmc${n}-u-boot.bin"
+          done
+          cd "$GITHUB_WORKSPACE"
+          sha256sum egon-ums-mmc*.bin > SHA256SUMS-EGON
+          cat SHA256SUMS-EGON
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: egon-ums-fel
+          path: |
+            egon-ums-mmc1.bin
+            egon-ums-mmc2.bin
+            egon-ums-mmc1-u-boot.bin
+            egon-ums-mmc2-u-boot.bin
+            SHA256SUMS-EGON
+          retention-days: 90

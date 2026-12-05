@@ -1,0 +1,46 @@
+# Remix Mini (Jide RM1G, Allwinner H64/A64) - eGON variant for FEL sideload
+#
+# WHY THIS EXISTS
+# The verified public recipe (r4nd3l/remix_mini_pc_revival_recipe) sideloads
+# U-Boot over FEL using a *BananaPi-M64 defconfig* build, i.e. an image with
+# the classic eGON.BT0 SPL header. That is what `sunxi-fel uboot` understands.
+#
+# Our previous build forced CONFIG_SPL_IMAGE_TYPE_SUNXI_TOC0=y, which wraps
+# SPL+U-Boot in a TOC0 container that only the BROM accepts. sunxi-fel cannot
+# parse it, so we had to hand-roll a 3-stage load (foreign 32-bit SPL ->
+# BL31 -> raw u-boot.bin -> reset64). That path never produced a working
+# U-Boot. Dropping TOC0 makes the normal, documented single-command FEL path
+# work again. TOC0 is only required for BROM cold boot from SD/eMMC, which we
+# get from the Armbian image's own sector-16 TOC0 SPL.
+
+CONFIG_ARM=y
+CONFIG_ARCH_SUNXI=y
+CONFIG_DEFAULT_DEVICE_TREE="sun50i-h64-remix-mini-pc"
+CONFIG_SPL=y
+CONFIG_MACH_SUN50I=y
+CONFIG_DRAM_CLK=672
+CONFIG_DRAM_ZQ=4013533
+CONFIG_MMC_SUNXI_SLOT_EXTRA=2
+# CONFIG_SPL_IMAGE_TYPE_SUNXI_TOC0 is DELIBERATELY OFF -> eGON.BT0
+# CONFIG_SYS_MALLOC_CLEAR_ON_INIT is not set
+CONFIG_SUPPORT_EMMC_BOOT=y
+CONFIG_CMD_POWEROFF=y
+
+# --- USB gadget stack (MUSB on usb@1c19000 = the FEL/OTG port) ---
+CONFIG_BLK=y
+CONFIG_USB_GADGET=y
+CONFIG_USB_GADGET_DOWNLOAD=y
+CONFIG_USB_MUSB_GADGET=y
+CONFIG_USB_MUSB_SUNXI=y
+CONFIG_USB_GADGET_DUALSPEED=y
+CONFIG_USB_FUNCTION_MASS_STORAGE=y
+CONFIG_CMD_USB_MASS_STORAGE=y
+
+# --- Auto-enter UMS on startup: expose eMMC as USB disk ---
+# U-Boot MMC numbering: mmc@1c0f000:0 (SD), mmc@1c10000:2, mmc@1c11000:1
+# => eMMC = mmc 1.
+CONFIG_BOOTCOMMAND="ums 0 mmc 1"
+
+# Keep host/ehci too (harmless, handy for keyboard during bring-up)
+CONFIG_USB_EHCI_HCD=y
+CONFIG_USB_OHCI_HCD=y
