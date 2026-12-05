@@ -1,0 +1,85 @@
+diff --git a/plat/allwinner/common/sunxi_security.c b/plat/allwinner/common/sunxi_security.c
+index 98b91c3..1486cb9 100644
+--- a/plat/allwinner/common/sunxi_security.c
++++ b/plat/allwinner/common/sunxi_security.c
+@@ -6,6 +6,7 @@
+ 
+ #include <common/debug.h>
+ #include <lib/mmio.h>
++#include <lib/utils_def.h>
+ 
+ #include <sunxi_ccu.h>
+ #include <sunxi_mmap.h>
+@@ -22,6 +23,9 @@
+  */
+ void sunxi_security_setup(void)
+ {
++#ifdef SUNXI_CCU_AHB1_GATE0_REG
++	uint32_t val;
++#endif
+ 	int i;
+ 
+ 	INFO("Configuring SPC Controller\n");
+@@ -35,6 +39,44 @@ void sunxi_security_setup(void)
+ 	/* Set R_PRCM bus clocks to non-secure */
+ 	mmio_write_32(SUNXI_R_PRCM_SEC_SWITCH_REG, 0x1);
+ 
++#ifdef SUNXI_CCU_AHB1_GATE0_REG
++	/*
++	 * The DMA controller sits on AHB1, and U-Boot's SPL only opens the
++	 * gates it needs (MMC, UART, ...). While the AHB1 gate for the DMA
++	 * block is closed, writes to its register file are silently dropped,
++	 * including the secure/non-secure attribution register.
++	 *
++	 * The A64 vendor BSP does exactly this ordering: it calls
++	 * clk_prepare_enable() on the DMA AHB clock and only then writes
++	 * DMA_SECU via SMC (see drivers/dma/sunxi-dma.c in
++	 * JideTechnology/remixos-kernel, jide_rm1). Android has working
++	 * audio on this SoC, mainline does not -- and mainline is the one
++	 * that writes DMA_SEC_REG without ever clocking the block.
++	 *
++	 * Open the gate and release the reset first, then verify.
++	 */
++	val = mmio_read_32(SUNXI_CCU_AHB1_GATE0_REG);
++	mmio_write_32(SUNXI_CCU_AHB1_GATE0_REG,
++		      val | BIT_32(SUNXI_CCU_AHB1_DMA_GATE_BIT));
++	val = mmio_read_32(SUNXI_CCU_AHB1_RST0_REG);
++	mmio_write_32(SUNXI_CCU_AHB1_RST0_REG,
++		      val & ~BIT_32(SUNXI_CCU_AHB1_DMA_RST_BIT));
++#endif
++
+ 	/* Set all DMA channels (16 max.) to non-secure */
+ 	mmio_write_32(SUNXI_DMA_BASE + DMA_SEC_REG, 0xffff);
++
++#ifdef SUNXI_CCU_AHB1_GATE0_REG
++	/*
++	 * Only the low 8 bits are implemented on the 8-channel controllers,
++	 * so read back the mask rather than the full value.
++	 */
++	val = mmio_read_32(SUNXI_DMA_BASE + DMA_SEC_REG) & 0xffU;
++	if (val != 0xffU) {
++		ERROR("DMA_SEC_REG did not stick: read 0x%02x (want 0xff)\n",
++		      val);
++	} else {
++		INFO("DMA channels set to non-secure\n");
++	}
++#endif
+ }
+diff --git a/plat/allwinner/sun50i_a64/include/sunxi_ccu.h b/plat/allwinner/sun50i_a64/include/sunxi_ccu.h
+index 2a24886..7d0919c 100644
+--- a/plat/allwinner/sun50i_a64/include/sunxi_ccu.h
++++ b/plat/allwinner/sun50i_a64/include/sunxi_ccu.h
+@@ -11,4 +11,13 @@
+ 
+ #define SUNXI_R_PRCM_SEC_SWITCH_REG	(SUNXI_R_PRCM_BASE + 0x01d0)
+ 
++/*
++ * AHB1 bus gate / reset registers. Needed before touching any peripheral
++ * that U-Boot's SPL left clock-gated (see sunxi_security.c).
++ */
++#define SUNXI_CCU_AHB1_GATE0_REG	(SUNXI_CCU_BASE + 0x0060)
++#define SUNXI_CCU_AHB1_RST0_REG		(SUNXI_CCU_BASE + 0x02c0)
++#define SUNXI_CCU_AHB1_DMA_GATE_BIT	30
++#define SUNXI_CCU_AHB1_DMA_RST_BIT	7
++
+ #endif /* SUNXI_CCU_H */
