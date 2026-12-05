@@ -73,8 +73,10 @@ jobs:
           # This key only wraps the CI artifact. It is not a device ROTPK and is not published.
           openssl genrsa -out root_key.pem 2048 2>/dev/null
           
-          # Extract config name from file path
+          # Extract config name from file path (strip _defconfig suffix)
           CONFIG_NAME=$(basename "$CONFIG_FILE" .dts)
+          CONFIG_NAME=${CONFIG_NAME%_defconfig}
+          echo "Using config target: $CONFIG_NAME"
           make -s "$CONFIG_NAME"
           
           grep -qx 'CONFIG_BOOTCOMMAND="ums 0 mmc 1"' .config

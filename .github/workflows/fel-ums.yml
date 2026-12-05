@@ -80,6 +80,13 @@ jobs:
           # Copy final artifacts
           cp u-boot-sunxi-with-spl.bin "$GITHUB_WORKSPACE/remix-mini-fel-ums.bin"
           cp u-boot.bin "$GITHUB_WORKSPACE/remix-mini-fel-ums-proper.bin"
+          cd "$GITHUB_WORKSPACE"
+          sha256sum remix-mini-fel-ums.bin remix-mini-fel-ums-proper.bin > SHA256SUMS
+          cat SHA256SUMS
+          
+          # Copy final artifacts
+          cp u-boot-sunxi-with-spl.bin "$GITHUB_WORKSPACE/remix-mini-fel-ums.bin"
+          cp u-boot.bin "$GITHUB_WORKSPACE/remix-mini-fel-ums-proper.bin"
           
           cd "$GITHUB_WORKSPACE"
           sha256sum remix-mini-fel-ums.bin remix-mini-fel-ums-proper.bin > SHA256SUMS
