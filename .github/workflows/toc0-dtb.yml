@@ -58,19 +58,19 @@ jobs:
       # EL3 does -- verified on the board twice on 12-04 (readback of the magic
       # 0x00030003 into DMA+0x00) and re-checked on 12-05 against an unlocked
       # FEL session (0xff -> dropped, 0x00 -> accepted).
-      # The patch changes exactly one thing -- the value written to DMA_SEC_REG
-      # (0xffff -> 0x00000000) -- and adds a readback so a silent failure shows
-      # up as an ERROR() line instead of a debugging session.
+      # The patch does two things: clock the DMA block (AHB1 gate0 bit 6) before
+      # poking it, and write 0xffff to DMA_SEC_REG -- a set bit means non-secure
+      # on this register, writing 0 locks all channels. A readback turns a silent
+      # failure into an ERROR() line plus 3 CPUs instead of 4 (see the patch).
       - name: Apply TF-A DMA security fix (A64/H64 audio)
         run: |
           set -euo pipefail
           git -C work/tfa apply "$GITHUB_WORKSPACE/configs/atf-dma-clock-gate.patch"
-          grep -q 'mmio_write_32(SUNXI_DMA_BASE + DMA_SEC_REG, 0x00000000);' work/tfa/plat/allwinner/common/sunxi_security.c \
-            || { echo "::error::DMA_SEC_REG write lost (must be 0x00000000)"; exit 1; }
-          if grep -q 'DMA_SEC_REG, 0xffff' work/tfa/plat/allwinner/common/sunxi_security.c; then
-            echo "::error::upstream 0xffff write still present"; exit 1
-          fi
-          echo "  OK   ATF DMA fix applied (DMA_SEC_REG=0x00000000)"
+          grep -q 'mmio_write_32(SUNXI_DMA_BASE + DMA_SEC_REG, 0x0000ffff);' work/tfa/plat/allwinner/common/sunxi_security.c \
+            || { echo "::error::DMA_SEC_REG write lost (must be 0x0000ffff)"; exit 1; }
+          grep -q 'SUNXI_CCU_AHB1_DMA_GATE_BIT' work/tfa/plat/allwinner/common/sunxi_security.c \
+            || { echo "::error::DMA clock-gate opening lost"; exit 1; }
+          echo "  OK   ATF DMA fix applied (gate bit6, reset bit6, SEC=0x0000ffff)"
 
       - name: Build BL31 for sun50i_a64
         run: |
