@@ -68,6 +68,26 @@ The script verifies the bootloader, model, platform, Android version, eMMC capac
 
 Continue only after the sector16 readback PASS line.
 
+**Both root environments can write the disk (verified 2026-12-04 / 12-05)**
+
+eMMC user-area LBA16 can be written directly from **Android 5.1 root** or **Armbian root**.
+Both paths were verified to flash successfully; you do not need to return to a specific OS first:
+
+| Environment | Device node | Written payload | Verified result |
+|---|---|---|---|
+| Android 5.1 root (ADB) | `/dev/block/mmcblk0` | `uboot-ums-toc0.bin` → sector16 | Readback md5 matched; cold boot exposes UMS disk 0 (15.6 GB) |
+| Armbian root (SSH) | `/dev/mmcblk2` | `uboot-toc0-dtb.bin` → sector16 | `dd ... bs=512 seek=16 conv=notrunc`, readback verified, cold boot into Armbian |
+
+The two paths write **different bootloaders at different stages**: Android writes the UMS
+loader to mount the disk, Armbian writes TOC0-DTB to restore normal boot (e.g. after a
+rescue). The takeaway is that **direct sector16 writes under root work in both systems**,
+so flashing is not tied to one particular OS version. The recommended Android-side entry
+is still `tools/write_ums_android.sh` (model/capacity checks and readback included).
+
+> Note: when the loader is not a multiple of 512 bytes (e.g. 921,037 B), use the buffered
+> `/dev/diskN` on macOS instead of raw `/dev/rdiskN`, otherwise trailing bytes are rejected;
+> Linux `/dev/mmcblk*` has no such issue.
+
 **Known pitfalls (measured 2026-12-05)**
 
 - `adbd` already runs as root on Android 5.1. In that state `adb shell su -c ...` drops into an interactive su prompt and hangs forever (30 minutes with no output in our run). The script now probes `adb shell id` once and uses the direct path when it is already `uid=0`.

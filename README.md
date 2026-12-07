@@ -68,6 +68,24 @@ bash tools/write_ums_android.sh /path/to/uboot-ums-toc0.bin
 
 仅在脚本输出 sector16 回读 PASS 后继续。
 
+**两种 root 环境都实测可写盘（2026-12-04 / 12-05）**
+
+eMMC 用户区 LBA16 可从 **Android 5.1 root** 或 **Armbian root** 任一环境直接写入，
+两条路径都实测成功刷机，不必先回到某个特定系统：
+
+| 环境 | 设备节点 | 写入内容 | 实测结果 |
+|---|---|---|---|
+| Android 5.1 root（ADB） | `/dev/block/mmcblk0` | `uboot-ums-toc0.bin` → sector16 | 回读 md5 一致，冷启出 UMS disk 0（15.6 GB） |
+| Armbian root（SSH） | `/dev/mmcblk2` | `uboot-toc0-dtb.bin` → sector16 | `dd ... bs=512 seek=16 conv=notrunc` 回读校验后冷启进 Armbian |
+
+两条路径写的是**不同的引导件、不同阶段的扇区**：Android 侧写 UMS 引导器用来挂盘，
+Armbian 侧写 TOC0-DTB 用来恢复正常引导（例如救砖后）。核心结论是 **root 权限下
+`sector16` 直写这条通道在两个系统上都成立**，因此刷机不必依赖特定系统版本。
+Android 侧的推荐入口仍是 `tools/write_ums_android.sh`（含机型/容量校验与回读）。
+
+> 注意：引导件不是 512 字节整数倍时（如 921,037 B），在 macOS 上要用 buffered
+> `/dev/diskN` 而不是 raw `/dev/rdiskN`，否则尾部字节被拒；Linux `/dev/mmcblk*` 无此问题。
+
 **已知坑（2026-12-05 实测）**
 
 - Android 5.1 的 `adbd` 本身就以 root 运行。此时 `adb shell su -c ...` 会掉进交互式 su 提示符并**永久挂起**（实测卡 30 分钟无输出）。脚本现在先探测一次 `adb shell id`，是 `uid=0` 就走直连路径，否则才用 `su -c`。
