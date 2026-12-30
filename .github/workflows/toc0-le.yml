@@ -48,8 +48,8 @@ jobs:
           git -C work/tfa remote add origin https://github.com/ARM-software/arm-trusted-firmware.git
           git -C work/tfa fetch -q --depth=1 origin 510355478850fb9bb4b064554d3dc2416b8b4b96
           git -C work/tfa checkout -q FETCH_HEAD
-          patch -p1 -d work/tfa < .github/patches/0001-allwinner-ungate-dma-before-dma-sec.patch
-          grep -q 'DMA_BUS_GATE_REG' work/tfa/plat/allwinner/common/sunxi_security.c
+          patch -p1 -d work/tfa < .github/patches/atf-dma-clock-gate.patch
+          grep -q 'SUNXI_CCU_AHB1_DMA_GATE_BIT' work/tfa/plat/allwinner/common/sunxi_security.c && grep -q '0x0000ffff' work/tfa/plat/allwinner/common/sunxi_security.c
           git init -q work/u-boot
           git -C work/u-boot remote add origin https://github.com/u-boot/u-boot.git
           git -C work/u-boot fetch -q --depth=1 origin 10adf52ed29d31c72fa06c1d9ee311d47c537215
