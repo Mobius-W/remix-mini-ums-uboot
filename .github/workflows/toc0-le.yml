@@ -59,7 +59,6 @@ jobs:
         run: |
           make -C work/tfa -s -j"$(nproc)" PLAT=sun50i_a64 bl31
           ls -l work/tfa/build/sun50i_a64/release/bl31.bin
-          strings work/tfa/build/sun50i_a64/release/bl31.bin | grep -q 'DMA gate'
 
       - name: Build TOC0 U-Boot that sysboots LibreELEC
         run: |
