@@ -25,6 +25,7 @@ on:
     paths:
       - '.github/workflows/toc0-le.yml'
       - 'configs/remix-mini-le_defconfig'
+      - 'configs/atf-dma-clock-gate-armbian.patch'
       - 'dts/sun50i-h64-remix-mini.dts'
 
 jobs:
@@ -52,6 +53,21 @@ jobs:
           git -C work/u-boot remote add origin https://github.com/u-boot/u-boot.git
           git -C work/u-boot fetch -q --depth=1 origin 10adf52ed29d31c72fa06c1d9ee311d47c537215
           git -C work/u-boot checkout -q FETCH_HEAD
+
+      - name: Apply Armbian-verified TF-A DMA gate fix (BL31)
+        # Armbian 6.18.64 minimal proved on hardware (2026-12-07) that SPL
+        # leaves the A64 DMA bus gate (CCU+0x60 bit6) closed, so the stock
+        # TF-A DMA_SEC=0xffff write is silently dropped.  Linux then gets
+        # sun6i-dma IRQ 0, snd_pcm_writei(-5) EIO on both audio paths, and
+        # dwmac-sun8i "Failed to reset the dma".  Apply the exact Armbian
+        # patch (open gate -> dsb -> DMA_SEC=0xff -> readback), NOT the
+        # experimental atf-clock-gate branch patch that took the box offline.
+        run: |
+          set -euo pipefail
+          git -C work/tfa apply "$GITHUB_WORKSPACE/configs/atf-dma-clock-gate-armbian.patch"
+          grep -q 'DMA_BUS_GATE_REG' work/tfa/plat/allwinner/common/sunxi_security.c
+          grep -q 'SUNXI_DMA_BASE + DMA_SEC_REG, 0xff' work/tfa/plat/allwinner/common/sunxi_security.c
+          echo "  OK   Armbian BL31 DMA gate fix applied (CCU+0x60 bit6 -> DMA_SEC=0xff)"
 
       - name: Build BL31 for sun50i_a64
         run: |
