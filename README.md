@@ -17,7 +17,7 @@
 
 ---
 
-本仓库提供两个经过校验的 TOC0 引导件：先把 eMMC 暴露为 `UMS disk 0`，再在整盘写入 Armbian 后引导系统。
+本仓库提供三个经过校验的 TOC0 引导件：先把 eMMC 暴露为 `UMS disk 0`，再在整盘写入 Armbian 或 LibreELEC 后引导系统。
 
 上一步：[Android 5.1 Root](https://github.com/Mobius-W/remix-mini-android51-root) · 下一步：[Remix mini Armbian](https://github.com/Mobius-W/remix-mini-armbian)
 
@@ -45,6 +45,7 @@ Android 5.1 root
 | --- | ---: | --- | --- |
 | `uboot-ums-toc0.bin` | 904,509 | `794ffc4c35f66c1fe342885bae2d2358296c911c579421d186589fbe83a92ea6` | 从 Android Root 写入，暴露 eMMC 为 UMS |
 | `uboot-toc0-dtb.bin` | 921,037 | `3319177bae410fafa164264af06438f822119eb51eef3d98c9f9929fc7b95fad` | 写入镜像后覆盖 LBA16，引导 Armbian |
+| `uboot-toc0-le.bin` | 921,021 | `d4d4922a2791fe35777163c3fd90788c9884a76ac9e0267d66d493f6e889efbc` | 写入镜像后覆盖 LBA16，引导 **LibreELEC**（`sysboot` 读 `extlinux/extlinux.conf`）；BL31 先释放 DMA 门控与复位再写 `DMA_SEC=0xff`，**2026-12-31 实机冷启进 Kodi，外设全通过**（Release `v1.1`） |
 
 ```sh
 shasum -a 256 -c SHA256SUMS   # macOS

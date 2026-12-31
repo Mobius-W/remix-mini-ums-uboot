@@ -17,7 +17,7 @@
 
 ---
 
-This repository provides two verified TOC0 bootloaders: the first exposes eMMC as `UMS disk 0`; the second boots Armbian after the full image has been written.
+This repository provides three verified TOC0 bootloaders: the first exposes eMMC as `UMS disk 0`; the others boot Armbian or LibreELEC after the full image has been written.
 
 Previous: [Android 5.1 Root](https://github.com/Mobius-W/remix-mini-android51-root) · Next: [Remix mini Armbian](https://github.com/Mobius-W/remix-mini-armbian)
 
@@ -45,6 +45,7 @@ Android 5.1 root
 | --- | ---: | --- | --- |
 | `uboot-ums-toc0.bin` | 904,509 | `794ffc4c35f66c1fe342885bae2d2358296c911c579421d186589fbe83a92ea6` | Written from Android root to expose eMMC as UMS |
 | `uboot-toc0-dtb.bin` | 921,037 | `3319177bae410fafa164264af06438f822119eb51eef3d98c9f9929fc7b95fad` | Written over LBA16 after the image to boot Armbian |
+| `uboot-toc0-le.bin` | 921,021 | `d4d4922a2791fe35777163c3fd90788c9884a76ac9e0267d66d493f6e889efbc` | Written over LBA16 after the image to boot **LibreELEC** (`sysboot` reads `extlinux/extlinux.conf`); BL31 releases the DMA gate and reset before writing `DMA_SEC=0xff`. On-device verified 2026-12-31 (Release `v1.1`) |
 
 ```sh
 shasum -a 256 -c SHA256SUMS   # macOS
