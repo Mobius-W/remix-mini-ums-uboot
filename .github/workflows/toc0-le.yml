@@ -55,19 +55,21 @@ jobs:
           git -C work/u-boot checkout -q FETCH_HEAD
 
       - name: Apply Armbian-verified TF-A DMA gate fix (BL31)
-        # Armbian 6.18.64 minimal proved on hardware (2026-12-07) that SPL
-        # leaves the A64 DMA bus gate (CCU+0x60 bit6) closed, so the stock
-        # TF-A DMA_SEC=0xffff write is silently dropped.  Linux then gets
-        # sun6i-dma IRQ 0, snd_pcm_writei(-5) EIO on both audio paths, and
-        # dwmac-sun8i "Failed to reset the dma".  Apply the exact Armbian
-        # patch (open gate -> dsb -> DMA_SEC=0xff -> readback), NOT the
-        # experimental atf-clock-gate branch patch that took the box offline.
+        # SPL leaves both the A64 DMA bus gate (CCU+0x60 bit6) closed AND the
+        # DMA reset line asserted (CCU+0x2c0 bit6, RST_BUS_DMA, 1=released),
+        # so the stock TF-A DMA_SEC write is silently dropped: the DMA
+        # register block ignores writes while either is shut.  Linux then
+        # gets sun6i-dma IRQ 0, snd_pcm_writei(-5) EIO and dwmac-sun8i
+        # "Failed to reset the dma".  Gate-only (2026-12-30) was not enough;
+        # release the reset too, then DMA_SEC=0xff:
+        #   CCU+0x60 bit6 | CCU+0x2c0 bit6 -> dsb -> DMA_SEC=0xff -> readback.
         run: |
           set -euo pipefail
           git -C work/tfa apply "$GITHUB_WORKSPACE/configs/atf-dma-clock-gate-armbian.patch"
           grep -q 'DMA_BUS_GATE_REG' work/tfa/plat/allwinner/common/sunxi_security.c
+          grep -q 'DMA_BUS_RST_REG' work/tfa/plat/allwinner/common/sunxi_security.c
           grep -q 'SUNXI_DMA_BASE + DMA_SEC_REG, 0xff' work/tfa/plat/allwinner/common/sunxi_security.c
-          echo "  OK   Armbian BL31 DMA gate fix applied (CCU+0x60 bit6 -> DMA_SEC=0xff)"
+          echo "  OK   BL31 DMA gate+reset fix applied (CCU+0x60|0x2c0 bit6 -> DMA_SEC=0xff)"
 
       - name: Build BL31 for sun50i_a64
         run: |
