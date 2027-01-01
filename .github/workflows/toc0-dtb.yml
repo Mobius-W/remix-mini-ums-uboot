@@ -11,10 +11,11 @@ name: Build Remix mini TOC0 U-Boot (load new DTB from eMMC for AC200 ethernet)
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, production-main]
     paths:
       - '.github/workflows/toc0-dtb.yml'
       - 'configs/remix-mini-toc0-dtb_defconfig'
+      - 'configs/atf-dma-clock-gate-armbian.patch'
       - 'dts/sun50i-h64-remix-mini.dts'
 
 jobs:
@@ -43,10 +44,30 @@ jobs:
           git -C work/u-boot fetch -q --depth=1 origin 10adf52ed29d31c72fa06c1d9ee311d47c537215
           git -C work/u-boot checkout -q FETCH_HEAD
 
+      - name: Apply Armbian-verified TF-A DMA gate fix (BL31)
+        # Same v2 fix as toc0-le.yml (on-device verified 2026-12-31 on the LE
+        # path): SPL leaves both the A64 DMA bus gate (CCU+0x60 bit6) closed
+        # AND the DMA reset line asserted (CCU+0x2c0 bit6), so the stock TF-A
+        # DMA_SEC write is silently dropped.  With this fix BL31 writes
+        # DMA_SEC=0xff at boot and the Armbian image no longer depends on
+        # el3probe.ko for working audio (kept in the image as harmless belt-
+        # and-suspenders).
+        run: |
+          set -euo pipefail
+          git -C work/tfa apply "$GITHUB_WORKSPACE/configs/atf-dma-clock-gate-armbian.patch"
+          grep -q 'DMA_BUS_GATE_REG' work/tfa/plat/allwinner/common/sunxi_security.c
+          grep -q 'DMA_BUS_RST_REG' work/tfa/plat/allwinner/common/sunxi_security.c
+          grep -q 'SUNXI_DMA_BASE + DMA_SEC_REG, 0xff' work/tfa/plat/allwinner/common/sunxi_security.c
+          echo "  OK   BL31 DMA gate+reset fix applied (CCU+0x60|0x2c0 bit6 -> DMA_SEC=0xff)"
+
       - name: Build BL31 for sun50i_a64
         run: |
           make -C work/tfa -s -j"$(nproc)" PLAT=sun50i_a64 bl31
           ls -l work/tfa/build/sun50i_a64/release/bl31.bin
+          # Binary-level assert: the v2 fix ships an INFO readback line.
+          strings work/tfa/build/sun50i_a64/release/bl31.bin | grep -q 'DMA_SEC readback' \
+            || { echo "BL31 v2 fix NOT in binary"; exit 1; }
+          echo "  OK   bl31.bin contains DMA_SEC readback (v2 fix present)"
 
       - name: Build TOC0 U-Boot that loads DTB from eMMC
         run: |
@@ -78,6 +99,10 @@ jobs:
             544f43302e474c48*) echo "TOC0 header OK" ;;
             *) echo "TOC0 HEADER MISSING"; exit 1 ;;
           esac
+          # Binary-level assert on the final TOC0 image: embedded BL31 must be v2.
+          grep -q 'DMA_SEC readback' <<< "$(strings u-boot-sunxi-with-spl.bin)" \
+            || { echo "BL31 v2 fix MISSING from TOC0 image"; exit 1; }
+          echo "  OK   TOC0 image embeds v2 BL31 (DMA gate+reset+DMA_SEC=0xff)"
           cp u-boot-sunxi-with-spl.bin "$GITHUB_WORKSPACE/uboot-toc0-dtb.bin"
           cp u-boot.bin "$GITHUB_WORKSPACE/uboot-toc0-dtb-proper.bin"
           cd "$GITHUB_WORKSPACE"
