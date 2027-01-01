@@ -78,7 +78,9 @@ jobs:
           # Upstream uses a different board-file name; inject the unified Remix mini DTS.
           cp dts/sun50i-h64-remix-mini.dts work/u-boot/arch/arm/dts/
           grep -q 'model = "Remix mini"' work/u-boot/arch/arm/dts/sun50i-h64-remix-mini.dts
-          grep -q 'compatible = "remix,remix-mini"' work/u-boot/arch/arm/dts/sun50i-h64-remix-mini.dts
+          # 03b99ff renamed the first compatible entry remix,remix-mini -> jide,remix-mini
+          # (with [skip ci], which silently broke this assertion until 2027-01-01).
+          grep -q 'compatible = "jide,remix-mini"' work/u-boot/arch/arm/dts/sun50i-h64-remix-mini.dts
           cd work/u-boot
           export CROSS_COMPILE=aarch64-linux-gnu-
           openssl genrsa -out root_key.pem 2048 2>/dev/null
