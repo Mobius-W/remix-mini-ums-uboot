@@ -44,7 +44,7 @@ Android 5.1 root
 | File | Size | SHA256 | Purpose |
 | --- | ---: | --- | --- |
 | `uboot-ums-toc0.bin` | 904,509 | `794ffc4c35f66c1fe342885bae2d2358296c911c579421d186589fbe83a92ea6` | Written from Android root to expose eMMC as UMS |
-| `uboot-toc0-dtb.bin` | 921,037 | `3319177bae410fafa164264af06438f822119eb51eef3d98c9f9929fc7b95fad` | Written over LBA16 after the image to boot Armbian |
+| `uboot-toc0-dtb.bin` | 921,021 | `dcc7d2115f2d9f600c5ca1490b5890c6c515a1fb83c5bc2c7d0a35965570d03b` | Written over LBA16 after the image to boot Armbian; **rebuilt 2027-01-01 with v2 BL31** (BL31 region byte-identical to the on-device-verified `uboot-toc0-le.bin`; no longer relies on el3probe; old 3319177b... archived in .trash-toc0dtb-v1-20270101/) |
 | `uboot-toc0-le.bin` | 921,021 | `d4d4922a2791fe35777163c3fd90788c9884a76ac9e0267d66d493f6e889efbc` | Written over LBA16 after the image to boot **LibreELEC** (`sysboot` reads `extlinux/extlinux.conf`); BL31 releases the DMA gate and reset before writing `DMA_SEC=0xff`. On-device verified 2026-12-31 (Release `v1.1`) |
 
 ```sh
